@@ -25,7 +25,7 @@ from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLos
 from utils import get_dataset, create_resnet, check_class_distribution
 from torch.utils.data import DataLoader
 
-def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes):
+def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch=1):
     """Train for one epoch."""
 
     running_losses = np.zeros(num_classes)
@@ -126,8 +126,8 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             
             print(f'Epoch: {epoch}, Batch: {batch_idx}, Loss: {current_loss:.4f}, Acc: {current_acc:.2f}%, F1: {current_f1:.2f}%')
             
-            # Log to wandb every 100 batches
-            global_step = epoch * num_batches + batch_idx
+            # Log to wandb every 100 batches - calculate proper global step accounting for resumed training
+            global_step = (epoch - 1) * num_batches + batch_idx
             log_dict = {
                 'train/batch_loss_total': current_loss,
                 'train/batch_accuracy': current_acc,
@@ -308,11 +308,11 @@ def main(args):
             raise ValueError(f'Unsupported aggregator: {args.aggregator}')
     print(f'Using aggregator: {args.aggregator}', aggregator)
     
-    # Setup wandb
-    wandb.init(
-        project="multi-objective-training",
-        name=f"{args.dataset}_bs{args.batch_size}_lr{args.lr}_epochs{args.epochs}_pretrained_{args.aggregator}",
-        config={
+    # Setup wandb - handle resuming
+    wandb_kwargs = {
+        "project": "multi-objective-training",
+        "name": f"{args.dataset}_bs{args.batch_size}_lr{args.lr}_epochs{args.epochs}_pretrained_{args.aggregator}",
+        "config": {
             "dataset": args.dataset,
             "batch_size": args.batch_size,
             "epochs": args.epochs,
@@ -323,21 +323,37 @@ def main(args):
             "seed": args.seed,
             "aggregator": args.aggregator,
         }
-    )
+    }
+    
+    # If resuming and we have a wandb run ID, use it
+    if args.wandb_run_id:
+        wandb_kwargs["id"] = args.wandb_run_id
+        wandb_kwargs["resume"] = "must"
+        logger.info(f'Resuming WandB run with ID: {args.wandb_run_id}')
+    
+    wandb.init(**wandb_kwargs)
     
     # Resume from checkpoint if specified
     start_epoch = 1
     best_acc = 0.0
+    wandb_run_id = wandb.run.id  # Store the current run ID
     
     if args.resume:
         if os.path.isfile(args.resume):
             logger.info(f'Loading checkpoint {args.resume}')
-            checkpoint = torch.load(args.resume, map_location=device)
+            checkpoint = torch.load(args.resume, map_location=device, weights_only=False)
             model.load_state_dict(checkpoint['model_state_dict'])
             optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
             scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
             start_epoch = checkpoint['epoch']
             best_acc = checkpoint['best_acc']
+            
+            # If no wandb_run_id was provided as argument, try to get it from checkpoint
+            if not args.wandb_run_id and 'wandb_run_id' in checkpoint:
+                stored_run_id = checkpoint['wandb_run_id']
+                logger.info(f'Found stored WandB run ID in checkpoint: {stored_run_id}')
+                logger.info('To resume the WandB run, restart with: --wandb_run_id {}'.format(stored_run_id))
+            
             logger.info(f'Resumed from epoch {start_epoch}, best accuracy: {best_acc:.2f}%')
         else:
             logger.error(f'No checkpoint found at {args.resume}')
@@ -351,7 +367,7 @@ def main(args):
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
         
         # Train
-        train_losses, train_acc = train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes)
+        train_losses, train_acc = train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch)
         
         # Evaluate
         test_losses, test_acc, test_f1 = evaluate(model, test_loader, criterion, aggregator, device, num_classes)
@@ -397,6 +413,7 @@ def main(args):
             'best_acc': best_acc,
             'train_losses': train_losses,
             'test_losses': test_losses,
+            'wandb_run_id': wandb_run_id,
         }
         
         # Save latest checkpoint
@@ -438,6 +455,7 @@ if __name__ == '__main__':
     parser.add_argument('--data_dir', type=str, default='./data', help='Data directory')
     parser.add_argument('--save_dir', type=str, default='./checkpoints', help='Save directory')
     parser.add_argument('--resume', type=str, default='', help='Resume from checkpoint')
+    parser.add_argument('--wandb_run_id', type=str, default='', help='WandB run ID to resume (optional)')
     parser.add_argument('--seed', type=int, default=42, help='Random seed')
     
     args = parser.parse_args()
