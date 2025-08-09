@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+archive/
+checkpoints/
+data/
+logs/
+wandb/

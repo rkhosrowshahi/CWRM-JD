@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""
+Multi-Objective ResNet-18 Training on CIFAR with Intra-Class Cross-Entropy
+
+This script trains a ResNet-18 model on CIFAR-10 or CIFAR-100 using multi-objective 
+optimization where each objective is the intra-class cross-entropy loss.
+"""
+
+import argparse
+import os
+import random
+import time
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.optim as optim 
+import wandb
+import logging
+from typing import Dict, List, Tuple
+from torchjd import backward
+from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
+from src.jd import NUPGrad, PNUPGrad
+from sklearn.metrics import f1_score
+from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
+from utils import get_dataset, create_resnet, check_class_distribution
+from torch.utils.data import DataLoader
+
+def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes):
+    """Train for one epoch."""
+
+    running_losses = np.zeros(num_classes)
+    model.train()
+    running_accuracy = 0.0
+    total_samples = 0
+    num_batches = len(train_loader)
+    for batch_idx, (inputs, targets) in enumerate(train_loader):
+        # if check_class_distribution(targets, num_classes) is False:
+        #     print(f'Class distribution is not balanced, skipping batch {batch_idx} of epoch {epoch}')
+        #     continue
+        inputs, targets = inputs.to(device), targets.to(device)
+
+        if torch.isnan(inputs).any() or torch.isinf(inputs).any():
+            raise ValueError("NaN or Inf in input data")
+        if torch.isnan(targets).any() or torch.isinf(targets).any():
+            raise ValueError("NaN or Inf in labels")
+        
+        # Forward pass
+        optimizer.zero_grad()
+        outputs = model(inputs)
+        
+        # Clamp outputs to prevent extreme values that could cause numerical instability
+        outputs = torch.clamp(outputs, min=-10.0, max=10.0)
+            
+        try:
+            losses, present_class_losses, total_loss, present_class_indices = criterion(outputs, targets, 
+                                                                                        return_present_only=True) # for backward pass and logging
+        except ValueError as e:
+            print(f"Warning: Error computing losses: {e}, skipping batch")
+            continue
+        
+        # Check for numerical stability before backward pass
+        if torch.isnan(total_loss).any() or torch.isinf(total_loss).any():
+            print(f"Warning: NaN or Inf in total_loss at batch {batch_idx}, skipping batch")
+            continue
+            
+        if torch.isnan(present_class_losses).any() or torch.isinf(present_class_losses).any():
+            print(f"Warning: NaN or Inf in present_class_losses at batch {batch_idx}, skipping batch")
+            continue
+        
+        # Check if we have valid losses for TorchJD
+        if aggregator is not None:
+            if len(present_class_losses) == 0:
+                print(f"Warning: No present class losses in batch {batch_idx}, skipping batch")
+                continue
+            
+            # Add numerical stability: clamp loss values to prevent extreme gradients
+            present_class_losses = torch.clamp(present_class_losses, min=1e-8, max=100.0)
+            
+        # torch.autograd.set_detect_anomaly(True)
+        # Compute multi-objective losses and backward pass via torchjd
+        if aggregator is None:      
+            total_loss.backward() # torch default backward is faster than torchjd backward here only but no difference in results
+        else:
+            # print(present_class_losses)
+            try:
+                backward(present_class_losses, aggregator=aggregator) # torchjd backward for multi-losses
+            except RuntimeError as e:
+                if "nan" in str(e).lower() or "inf" in str(e).lower():
+                    print(f"Warning: Numerical instability in backward pass at batch {batch_idx}, skipping batch")
+                    print(f"Loss values: {present_class_losses}")
+                    continue
+                else:
+                    raise
+        
+        # Add gradient clipping to prevent gradient explosion
+        # torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        
+        optimizer.step()
+        
+        # Update running losses - ensure safe conversion from GPU to CPU
+        try:
+            # Synchronize CUDA before tensor operations
+            if device.type == 'cuda':
+                torch.cuda.synchronize()
+            
+            losses_cpu = losses.detach().cpu()
+            running_losses += losses_cpu.numpy()
+        except RuntimeError as e:
+            print(f"Warning: Error converting losses to CPU in batch {batch_idx}: {e}")
+        
+        # Compute accuracy
+        _, predicted = outputs.max(1)
+        correct = predicted.eq(targets).sum().item()
+        running_accuracy += correct
+        total_samples += targets.size(0)
+        
+        # Log every 100 batches
+        if batch_idx % (num_batches // 10) == 0:
+            current_loss = total_loss.item()
+            current_acc = 100.0 * correct / targets.size(0)
+            
+            # Calculate F1 score
+            predicted_cpu = predicted.cpu().numpy()
+            targets_cpu = targets.cpu().numpy()
+            current_f1 = f1_score(targets_cpu, predicted_cpu, average='macro') * 100.0
+            
+            print(f'Epoch: {epoch}, Batch: {batch_idx}, Loss: {current_loss:.4f}, Acc: {current_acc:.2f}%, F1: {current_f1:.2f}%')
+            
+            # Log to wandb every 100 batches
+            global_step = epoch * num_batches + batch_idx
+            log_dict = {
+                'train/batch_loss_total': current_loss,
+                'train/batch_accuracy': current_acc,
+                'train/batch_f1': current_f1,
+                'global_step': global_step
+            }
+            
+            # Add individual losses
+            for i, loss in enumerate(losses):
+                log_dict[f'train/batch_loss_{i+1}'] = loss.item()
+            
+            wandb.log(log_dict)
+    
+    # Average losses over epoch
+    running_losses /= num_batches
+    
+    epoch_accuracy = 100.0 * running_accuracy / total_samples
+    
+    return running_losses, epoch_accuracy
+
+
+def evaluate(model, test_loader, criterion, aggregator, device, num_classes):
+    """Evaluate the model on test set."""
+    model.eval()
+    test_losses = torch.zeros(num_classes, device=device)
+    correct = 0
+    total = 0
+    
+    # Collect all predictions and targets for F1 score calculation
+    all_predictions = []
+    all_targets = []
+    
+    with torch.no_grad():
+        for inputs, targets in test_loader:
+            inputs, targets = inputs.to(device), targets.to(device)
+            outputs = model(inputs)
+            outputs = torch.clamp(outputs, min=-10.0, max=10.0)
+                
+            try:
+                losses = criterion(outputs, targets)
+            except (ValueError, RuntimeError) as e:
+                print(f"Warning: Error computing losses: {e}, skipping batch")
+                continue
+            
+            # Update test losses with error handling
+            try:
+                # Synchronize CUDA before tensor operations
+                if device.type == 'cuda':
+                    torch.cuda.synchronize()
+                    
+                test_losses += losses
+            except RuntimeError as e:
+                print(f"Warning: Error updating test losses: {e}")
+                continue
+            
+            # Compute accuracy
+            _, predicted = outputs.max(1)
+            total += targets.size(0)
+            correct += predicted.eq(targets).sum().item()
+            
+            # Collect predictions and targets for F1 score with error handling
+            try:
+                # Synchronize CUDA before conversion
+                if device.type == 'cuda':
+                    torch.cuda.synchronize()
+                all_predictions.extend(predicted.cpu().numpy())
+                all_targets.extend(targets.cpu().numpy())
+            except RuntimeError as e:
+                print(f"Warning: Error converting predictions/targets to CPU: {e}")
+                continue
+    
+    # Average losses with error handling
+    test_losses /= len(test_loader)
+    try:
+        # Synchronize CUDA before final conversion
+        if device.type == 'cuda':
+            torch.cuda.synchronize()
+        test_losses = test_losses.cpu().numpy()
+    except RuntimeError as e:
+        print(f"Warning: Error converting final test losses to CPU: {e}")
+        test_losses = np.zeros(num_classes)  # Fallback to zeros
+    
+    accuracy = 100.0 * correct / total
+    
+    # Calculate F1 score
+    f1 = f1_score(all_targets, all_predictions, average='macro') * 100.0
+    
+    return test_losses, accuracy, f1
+
+
+def main(args):
+    # Set random seeds for reproducibility
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    random.seed(args.seed)
+    torch.cuda.manual_seed(args.seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    
+    # Setup logging
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger(__name__)
+    
+    # Create directories
+    os.makedirs(args.save_dir, exist_ok=True)
+    
+    # Device setup
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    logger.info(f'Using device: {device}')
+    
+    # Load dataset
+    logger.info(f'Loading {args.dataset.upper()} dataset...')
+    train_dataset, test_dataset, num_classes, class_names, input_size = get_dataset(args.dataset, args.data_dir)
+    
+    train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=16, pin_memory=False, drop_last=True)
+    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=16, pin_memory=False, drop_last=True)
+    
+    logger.info(f'Dataset: {args.dataset.upper()}')
+    logger.info(f'Number of classes: {num_classes}')
+    logger.info(f'Training samples: {len(train_dataset)}')
+    logger.info(f'Test samples: {len(test_dataset)}')
+    
+    # Create model
+    logger.info(f'Creating {args.model} model...')
+    model = create_resnet(args.model, num_classes, input_size, args.pretrained).to(device)
+
+    objective = nn.CrossEntropyLoss(reduction='none')
+        
+    # Setup optimizer and scheduler
+    if args.optimizer == 'sgd':
+        optimizer = optim.SGD(model.parameters(), lr=args.lr, momentum=args.momentum, weight_decay=args.weight_decay)
+    elif args.optimizer == 'adam':
+        optimizer = optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    elif args.optimizer == 'adamw':
+        optimizer = optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    elif args.optimizer == 'rmsprop':
+        optimizer = optim.RMSprop(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    else:
+        raise ValueError(f'Unsupported optimizer: {args.optimizer}')
+    
+    # scheduler = optim.lr_scheduler.MultiStepLR(optimizer, milestones=[91, 136], gamma=0.1)
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, 
+                                                     T_max=int(args.epochs * 0.8), 
+                                                     eta_min=1e-6)
+
+    criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
+    if args.aggregator is None:
+        aggregator = None
+        # criterion = EmpiricalRiskMinimizationLoss(objective=objective)
+    else:
+        # criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
+        if args.aggregator == 'mean':
+            aggregator = Mean()
+        elif args.aggregator == 'upgrad':
+            aggregator = UPGrad()
+        elif args.aggregator == 'pcgrad':
+            aggregator = PCGrad()
+        elif args.aggregator == 'amtl':
+            aggregator = AlignedMTL()
+        elif args.aggregator == 'nashmtl':
+            aggregator = NashMTL(n_tasks=num_classes, 
+                                 max_norm=1.0, 
+                                 update_weights_every=100, 
+                                 optim_niter=100)
+        elif args.aggregator == 'imtlg':
+            aggregator = IMTLG()
+        elif args.aggregator == 'mgda':
+            aggregator = MGDA()
+        elif args.aggregator == 'cagrad':
+            aggregator = CAGrad(c=0.5)
+        elif args.aggregator == 'dualproj':
+            aggregator = DualProj()
+        elif args.aggregator == 'nupgrad':
+            aggregator = NUPGrad()
+        elif args.aggregator == 'pnupgrad':
+            aggregator = PNUPGrad(prob=0.5)
+        else:
+            raise ValueError(f'Unsupported aggregator: {args.aggregator}')
+    print(f'Using aggregator: {args.aggregator}', aggregator)
+    
+    # Setup wandb
+    wandb.init(
+        project="multi-objective-training",
+        name=f"{args.dataset}_bs{args.batch_size}_lr{args.lr}_epochs{args.epochs}_pretrained_{args.aggregator}",
+        config={
+            "dataset": args.dataset,
+            "batch_size": args.batch_size,
+            "epochs": args.epochs,
+            "learning_rate": args.lr,
+            "weight_decay": args.weight_decay,
+            "momentum": args.momentum,
+            "num_classes": num_classes,
+            "seed": args.seed,
+            "aggregator": args.aggregator,
+        }
+    )
+    
+    # Resume from checkpoint if specified
+    start_epoch = 1
+    best_acc = 0.0
+    
+    if args.resume:
+        if os.path.isfile(args.resume):
+            logger.info(f'Loading checkpoint {args.resume}')
+            checkpoint = torch.load(args.resume, map_location=device)
+            model.load_state_dict(checkpoint['model_state_dict'])
+            optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
+            scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
+            start_epoch = checkpoint['epoch']
+            best_acc = checkpoint['best_acc']
+            logger.info(f'Resumed from epoch {start_epoch}, best accuracy: {best_acc:.2f}%')
+        else:
+            logger.error(f'No checkpoint found at {args.resume}')
+    
+    # Training loop
+    logger.info('Starting training...')
+    start_time = time.time()
+    
+    for epoch in range(start_epoch, args.epochs + 1):
+        logger.info(f'\nEpoch {epoch}/{args.epochs}')
+        logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
+        
+        # Train
+        train_losses, train_acc = train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes)
+        
+        # Evaluate
+        test_losses, test_acc, test_f1 = evaluate(model, test_loader, criterion, aggregator, device, num_classes)
+        
+        # Update scheduler
+        if epoch < int(args.epochs * 0.8):
+            scheduler.step()
+        
+        # Log results
+        logger.info(f'Train Loss: {np.mean(train_losses):.4f}, Train Acc: {train_acc:.2f}%')
+        logger.info(f'Test Loss: {np.mean(test_losses):.4f}, Test Acc: {test_acc:.2f}%, Test F1: {test_f1:.2f}%')
+        
+        # Wandb logging
+        log_dict = {
+            'epoch': epoch,
+            'train/total_loss': np.mean(train_losses),
+            'train/accuracy': train_acc,
+            'test/total_loss': np.mean(test_losses),
+            'test/accuracy': test_acc,
+            'test/f1': test_f1,
+            'learning_rate': scheduler.get_last_lr()[0],
+        }
+        
+        # Log per-class losses
+        # for i in range(num_classes):
+        for i, l in enumerate(train_losses):
+            log_dict[f'train/loss_{i}'] = l
+        for i, l in enumerate(test_losses):
+            log_dict[f'test/loss_{i}'] = l
+        
+        wandb.log(log_dict)
+        
+        # Save checkpoint
+        is_best = test_acc > best_acc
+        if is_best:
+            best_acc = test_acc
+        
+        checkpoint = {
+            'epoch': epoch,
+            'model_state_dict': model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'scheduler_state_dict': scheduler.state_dict(),
+            'best_acc': best_acc,
+            'train_losses': train_losses,
+            'test_losses': test_losses,
+        }
+        
+        # Save latest checkpoint
+        torch.save(checkpoint, 
+                   os.path.join(args.save_dir, 
+                                f'{args.model}_{args.dataset}_{args.aggregator}_seed{args.seed}_last_checkpoint.pth'))
+        
+        # Save best checkpoint
+        if is_best:
+            torch.save(checkpoint, 
+                       os.path.join(args.save_dir, 
+                                    f'{args.model}_{args.dataset}_{args.aggregator}_seed{args.seed}_best_checkpoint.pth'))
+            logger.info(f'New best accuracy: {best_acc:.2f}%')
+    
+    # Training finished
+    total_time = time.time() - start_time
+    logger.info(f'\nTraining completed in {total_time/3600:.2f} hours')
+    logger.info(f'Best test accuracy: {best_acc:.2f}%')
+    
+    wandb.finish()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Multi-Objective ResNet-18 Training on CIFAR')
+    parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar100', 'snake'], 
+                       default='cifar10', help='Dataset to use')
+    parser.add_argument('--model', type=str, default='resnet18', help='Model name', 
+                        choices=['resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152'])
+    parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
+    parser.add_argument('--aggregator', type=str, default=None, help='Aggregator name', 
+                        choices=['mean', 'upgrad', 'pcgrad', 'amtl', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
+    parser.add_argument('--optimizer', type=str, default='sgd', help='Optimizer name', 
+                        choices=['sgd', 'adam', 'adamw', 'rmsprop'])
+    parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
+    parser.add_argument('--epochs', type=int, default=100, help='Number of epochs')
+    parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
+    parser.add_argument('--weight_decay', type=float, default=5e-4, help='Weight decay')
+    parser.add_argument('--momentum', type=float, default=0.9, help='Momentum')
+    parser.add_argument('--data_dir', type=str, default='./data', help='Data directory')
+    parser.add_argument('--save_dir', type=str, default='./checkpoints', help='Save directory')
+    parser.add_argument('--resume', type=str, default='', help='Resume from checkpoint')
+    parser.add_argument('--seed', type=int, default=42, help='Random seed')
+    
+    args = parser.parse_args()
+
+    main(args)

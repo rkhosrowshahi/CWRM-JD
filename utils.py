@@ -1,0 +1,306 @@
+import os
+import torch
+import torch.nn as nn
+from torch.utils.data import Dataset
+import torchvision.transforms as transforms
+import torchvision
+import kagglehub
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from PIL import Image
+
+
+class SnakeDataset(Dataset):
+    """Custom dataset for snake species classification using Kaggle dataset."""
+    
+    def __init__(self, data_dir: str = './data', train: bool = True, transform=None):
+        """
+        Initialize the Snake Dataset.
+        
+        Args:
+            data_dir: Directory to store the dataset
+            train: Whether to load training or test split
+            transform: Optional transform to be applied on a sample
+        """
+        self.data_dir = data_dir
+        self.train = train
+        self.transform = transform
+        
+        # Load the dataset from Kaggle
+        self.df, self.class_names, self.num_classes = self._load_kaggle_data()
+        
+        # Split into train and test
+        self._create_split()
+    
+    def _load_kaggle_data(self):
+        """Load and process the snake dataset from Kaggle."""
+        try:
+            # Create data directory in project folder
+            dataset_path = os.path.join(self.data_dir, 'snake')
+            os.makedirs(dataset_path, exist_ok=True)
+            
+            # Download the dataset using kagglehub to project directory
+            print("Downloading snake dataset from Kaggle...")
+            # First download to cache, then copy to project directory
+            cache_dataset_path = kagglehub.dataset_download("goelyash/165-different-snakes-species")
+            print(f"Dataset downloaded to cache: {cache_dataset_path}")
+            
+            # Copy dataset to project directory if not already there
+            import shutil
+            if not os.path.exists(os.path.join(dataset_path, 'train')):
+                print(f"Copying dataset to project directory: {dataset_path}")
+                if os.path.exists(dataset_path):
+                    shutil.rmtree(dataset_path)
+                shutil.copytree(cache_dataset_path, dataset_path)
+                print("Dataset copied successfully!")
+
+            # This dataset has train and test directories with images organized by class
+            # Let's scan the directories directly instead of using CSV
+            train_dir = os.path.join(dataset_path, 'train')
+            test_dir = os.path.join(dataset_path, 'test')
+            
+            if not os.path.exists(train_dir) or not os.path.exists(test_dir):
+                raise FileNotFoundError(f"Train or test directories not found in {dataset_path}")
+            
+            # Collect all images and their labels from directory structure
+            all_images = []
+            class_names = []
+            
+            # Process both train and test directories to get all classes
+            for split_dir in [train_dir, test_dir]:
+                if os.path.exists(split_dir):
+                    for class_dir in os.listdir(split_dir):
+                        class_path = os.path.join(split_dir, class_dir)
+                        if os.path.isdir(class_path):
+                            if class_dir not in class_names:
+                                class_names.append(class_dir)
+                            
+                            # Get all images in this class directory
+                            for img_file in os.listdir(class_path):
+                                if img_file.lower().endswith(('.png', '.jpg', '.jpeg')):
+                                    img_path = os.path.join(class_path, img_file)
+                                    split_type = os.path.basename(split_dir)  # 'train' or 'test'
+                                    all_images.append({
+                                        'image_path': img_path,
+                                        'class_name': class_dir,
+                                        'split': split_type,
+                                        'filename': img_file
+                                    })
+            
+            # Sort class names for consistency
+            class_names = sorted(class_names)
+            num_classes = len(class_names)
+            
+            # Create label mapping
+            class_to_idx = {cls: idx for idx, cls in enumerate(class_names)}
+            
+            # Create DataFrame from collected images
+            df = pd.DataFrame(all_images)
+            df['label'] = df['class_name'].map(class_to_idx)
+            
+            print(f"Found {num_classes} snake species")
+            print(f"Total images: {len(df)}")
+            print(f"Sample classes: {class_names[:10] if len(class_names) > 10 else class_names}")
+            
+            return df, class_names, num_classes
+            
+        except Exception as e:
+            print(f"Error loading snake dataset: {e}")
+            raise
+    
+    def _create_split(self):
+        """Use the existing train/test split from the dataset."""
+        if len(self.df) == 0:
+            raise ValueError("No valid samples found in the dataset")
+        
+        # Use the existing train/test split from the dataset directory structure
+        if self.train:
+            self.data = self.df[self.df['split'] == 'train'].reset_index(drop=True)
+        else:
+            self.data = self.df[self.df['split'] == 'test'].reset_index(drop=True)
+        
+        print(f"{'Train' if self.train else 'Test'} split has {len(self.data)} samples")
+        
+        # Show class distribution
+        if len(self.data) > 0:
+            class_counts = self.data['class_name'].value_counts()
+            print(f"Classes in {'train' if self.train else 'test'} split: {len(class_counts)}")
+            if len(class_counts) <= 10:
+                print(f"Class distribution: {dict(class_counts)}")
+            else:
+                print(f"Top 5 classes: {dict(class_counts.head())}")
+    
+    def __len__(self):
+        return len(self.data)
+    
+    def __getitem__(self, idx):
+        """Get a sample from the dataset."""
+        if torch.is_tensor(idx):
+            idx = idx.tolist()
+        
+        # Get image path and label
+        image_path = self.data.iloc[idx]['image_path']
+        label = self.data.iloc[idx]['label']
+        
+        # Load image
+        try:
+            image = Image.open(image_path).convert('RGB')
+        except Exception as e:
+            print(f"Error loading image {image_path}: {e}")
+            # Return a black image as fallback
+            image = Image.new('RGB', (224, 224), color=(0, 0, 0))
+        
+        # Apply transforms
+        if self.transform:
+            image = self.transform(image)
+        
+        return image, label
+
+
+def get_dataset(dataset_name: str, data_dir: str = './data'):
+    """Load CIFAR-10, CIFAR-100, or Snake dataset with appropriate transforms."""
+    
+    if dataset_name.lower() == 'cifar10':
+        # CIFAR-10 normalization values
+        # Mean and std calculated from CIFAR-10 training set
+        cifar10_mean = (0.4914, 0.4822, 0.4465)
+        cifar10_std = (0.2023, 0.1994, 0.2010)
+        input_size = 32
+        
+        transform_train = transforms.Compose([
+            transforms.RandomCrop(input_size, padding=4),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize(cifar10_mean, cifar10_std),
+        ])
+        
+        transform_test = transforms.Compose([
+            transforms.ToTensor(),
+            transforms.Normalize(cifar10_mean, cifar10_std),
+        ])
+        
+        train_dataset = torchvision.datasets.CIFAR10(
+            root=data_dir, train=True, download=True, transform=transform_train
+        )
+        test_dataset = torchvision.datasets.CIFAR10(
+            root=data_dir, train=False, download=True, transform=transform_test
+        )
+        num_classes = 10
+        class_names = ['airplane', 'automobile', 'bird', 'cat', 'deer', 
+                      'dog', 'frog', 'horse', 'ship', 'truck']
+    elif dataset_name.lower() == 'cifar100':
+        # CIFAR-100 normalization values
+        # Mean and std calculated from CIFAR-100 training set
+        cifar100_mean = (0.5071, 0.4867, 0.4408)
+        cifar100_std = (0.2675, 0.2565, 0.2761)
+        input_size = 32
+        
+        transform_train = transforms.Compose([
+            transforms.RandomCrop(input_size, padding=4),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize(cifar100_mean, cifar100_std),
+        ])
+        
+        transform_test = transforms.Compose([
+            transforms.ToTensor(),
+            transforms.Normalize(cifar100_mean, cifar100_std),
+        ])
+
+        # Create datasets using our custom SnakeDataset class
+        train_dataset = torchvision.datasets.CIFAR100(
+            root=data_dir, train=True, download=True, transform=transform_train
+        )
+        test_dataset = torchvision.datasets.CIFAR100(
+            root=data_dir, train=False, download=True, transform=transform_test
+        )
+        # Get the number of classes and class names from the dataset
+        num_classes = 100
+        class_names = [f'class_{i}' for i in range(100)]  # CIFAR-100 has 100 classes
+        
+    elif dataset_name.lower() == 'snake':
+        # Snake dataset normalization values
+        input_size = 224
+        imagenet_mean = (0.485, 0.456, 0.406)
+        imagenet_std = (0.229, 0.224, 0.225)
+        snake_mean = (0.4718, 0.4429, 0.3738)
+        snake_std = (0.2519, 0.2388, 0.2393)
+
+        transform_train = transforms.Compose([
+            transforms.Resize((256, 256)),  # Resize larger, then crop
+            transforms.RandomResizedCrop(input_size),  # Mimics ImageNet augmentation
+            transforms.RandomHorizontalFlip(p=0.5),
+            transforms.RandomRotation(degrees=10),
+            transforms.ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1),
+            transforms.ToTensor(),
+            transforms.Normalize(snake_mean, snake_std),
+        ])
+
+        transform_test = transforms.Compose([
+            transforms.Resize((256, 256)),
+            transforms.CenterCrop(input_size),  # Standard for ImageNet
+            transforms.ToTensor(),
+            transforms.Normalize(snake_mean, snake_std),
+        ])
+        
+        # Create datasets using our custom SnakeDataset class
+        print("Loading snake dataset...")
+        train_dataset = SnakeDataset(
+            data_dir=data_dir, 
+            train=True, 
+            transform=transform_train,
+        )
+        test_dataset = SnakeDataset(
+            data_dir=data_dir, 
+            train=False, 
+            transform=transform_test,
+        )
+        # Get the number of classes and class names from the dataset
+        num_classes = train_dataset.num_classes
+        class_names = train_dataset.class_names
+        
+    else:
+        raise ValueError(f"Unsupported dataset: {dataset_name}. Choose 'cifar10', 'cifar100', or 'snake'")
+    
+    return train_dataset, test_dataset, num_classes, class_names, input_size
+
+def check_class_distribution(targets: torch.Tensor, num_classes: int) -> bool:
+    """Check if the class distribution is balanced."""
+    for i in range(num_classes):
+        if torch.sum(targets == i) == 0:
+            return False
+    return True
+
+def create_resnet(type: str, num_classes: int, input_size: int, pretrained: bool):
+    """Create ResNet-18 model for CIFAR classification."""
+    init_weights = "DEFAULT" if pretrained else None
+    print(f"Initializing {type} model with weights: {init_weights}")
+    if type == 'resnet18':
+        model = torchvision.models.resnet18(weights=init_weights)
+        # model = torchvision.models.resnet18()
+    elif type == 'resnet34':
+        model = torchvision.models.resnet34(weights=init_weights)
+    elif type == 'resnet50':
+        model = torchvision.models.resnet50(weights=init_weights)
+    elif type == 'resnet101':
+        model = torchvision.models.resnet101(weights=init_weights)
+    elif type == 'resnet152':
+        model = torchvision.models.resnet152(weights=init_weights)
+    else:
+        raise ValueError(f'Unsupported model: {type}, only resnet18, resnet34, resnet50, resnet101, resnet152 are supported')
+    
+    if input_size == 32:
+        # Modify first conv layer for CIFAR (32x32) instead of ImageNet (224x224)
+        model.conv1 = nn.Conv2d(3, 64, kernel_size=3, stride=1, padding=1, bias=False)
+        model.maxpool = nn.Identity()  # Remove maxpool for CIFAR
+    elif input_size == 224:
+        # Keep original configuration for larger images (like 224x224 for snake dataset)
+        # The model already has the correct configuration for ImageNet-sized inputs
+        pass
+    else:
+        raise ValueError(f'Unsupported input size: {input_size}, only 32 or 224 are supported')
+    
+    # Modify final layer for number of classes
+    model.fc = nn.Linear(model.fc.in_features, num_classes)
+    
+    return model
