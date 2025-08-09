@@ -1,4 +1,4 @@
-# Class-wise Risk Minimization with Multi-objective Optimization
+# Class-wise Risk Minimization with Jacobian Descent
 
 This project implements multi-class classification using multi-objective optimization (MOO) with Jacobian descent (JD) algorithms to aggregate class-wise losses in backpropagation. The approach treats each class as a separate objective, creating a multi-objective optimization problem instead of using a single cross-entropy loss function.
 
@@ -291,11 +291,11 @@ This implementation serves as a research platform for:
 If you use this code in your research, please consider citing:
 
 ```bibtex
-@software{moclassification2024,
-  title={Class-wise RisK Minimization with Multi-objective Optimization},
+@software{cwrmjd2025,
+  title={Class-wise RisK Minimization with Jacobian Descent},
   author={[Rasa Khosrowshahli, Yifeng Li]},
   year={2025},
-  url={https://github.com/rkhosrowshahli/CWRM}
+  url={https://github.com/rkhosrowshahi/CWRM-JD}
 }
 ```
 
