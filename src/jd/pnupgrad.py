@@ -69,7 +69,7 @@ class PNUPGrad(GramianWeightedAggregator):
         )
 
     def __str__(self) -> str:
-        return f"UPGrad{pref_vector_to_str_suffix(self._pref_vector)}"
+        return f"PNUPGrad{pref_vector_to_str_suffix(self._pref_vector)}"
 
 
 class _PNUPGradWrapper(Weighting[PSDMatrix]):
@@ -104,7 +104,7 @@ class _PNUPGradWrapper(Weighting[PSDMatrix]):
 
     def forward(self, gramian: Tensor) -> Tensor:
         U = torch.diag(self.weighting(gramian))
-        if torch.rand() < self.prob:
+        if torch.rand(1).item() < self.prob:
             G = regularize(normalize(gramian, self.norm_eps), self.reg_eps)
         else:
             G = regularize(normalize_by_min_l2_norm(gramian, self.norm_eps), self.reg_eps)

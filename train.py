@@ -345,7 +345,7 @@ def main(args):
             model.load_state_dict(checkpoint['model_state_dict'])
             optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
             scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
-            start_epoch = checkpoint['epoch']
+            start_epoch = checkpoint['epoch'] + 1
             best_acc = checkpoint['best_acc']
             
             # If no wandb_run_id was provided as argument, try to get it from checkpoint
@@ -438,7 +438,7 @@ def main(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Multi-Objective ResNet-18 Training on CIFAR')
-    parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar100', 'snake'], 
+    parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar100', 'snake', 'snake12'], 
                        default='cifar10', help='Dataset to use')
     parser.add_argument('--model', type=str, default='resnet18', help='Model name', 
                         choices=['resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152'])

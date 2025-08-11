@@ -10,15 +10,15 @@ from sklearn.model_selection import train_test_split
 from PIL import Image
 
 
-class SnakeDataset(Dataset):
-    """Custom dataset for snake species classification using Kaggle dataset."""
+class BaseSnakeDataset(Dataset):
+    """Base class for snake species classification datasets."""
     
-    def __init__(self, data_dir: str = './data', train: bool = True, transform=None):
+    def __init__(self, data_dir: str, train: bool = True, transform=None):
         """
         Initialize the Snake Dataset.
         
         Args:
-            data_dir: Directory to store the dataset
+            data_dir: Directory containing the dataset
             train: Whether to load training or test split
             transform: Optional transform to be applied on a sample
         """
@@ -26,11 +26,138 @@ class SnakeDataset(Dataset):
         self.train = train
         self.transform = transform
         
-        # Load the dataset from Kaggle
-        self.df, self.class_names, self.num_classes = self._load_kaggle_data()
+        # Load the dataset - implemented by subclasses
+        self.df, self.class_names, self.num_classes = self._load_data()
         
         # Split into train and test
         self._create_split()
+    
+    def _load_data(self):
+        """Load and process the dataset. Must be implemented by subclasses."""
+        raise NotImplementedError("Subclasses must implement _load_data method")
+    
+    def _load_local_data(self):
+        """Load and process snake dataset from local directory structure."""
+        try:
+            # Check if dataset directory exists
+            if not os.path.exists(self.data_dir):
+                raise FileNotFoundError(f"Dataset directory not found: {self.data_dir}")
+            
+            # Check for train and test directories
+            train_dir = os.path.join(self.data_dir, 'train')
+            test_dir = os.path.join(self.data_dir, 'test')
+            
+            if not os.path.exists(train_dir) or not os.path.exists(test_dir):
+                raise FileNotFoundError(f"Train or test directories not found in {self.data_dir}")
+            
+            # Collect all images and their labels from directory structure
+            all_images = []
+            class_names = []
+            
+            # Process both train and test directories to get all classes
+            for split_dir in [train_dir, test_dir]:
+                if os.path.exists(split_dir):
+                    for class_dir in os.listdir(split_dir):
+                        class_path = os.path.join(split_dir, class_dir)
+                        if os.path.isdir(class_path):
+                            if class_dir not in class_names:
+                                class_names.append(class_dir)
+                            
+                            # Get all images in this class directory
+                            for img_file in os.listdir(class_path):
+                                if img_file.lower().endswith(('.png', '.jpg', '.jpeg')):
+                                    img_path = os.path.join(class_path, img_file)
+                                    split_type = os.path.basename(split_dir)  # 'train' or 'test'
+                                    all_images.append({
+                                        'image_path': img_path,
+                                        'class_name': class_dir,
+                                        'split': split_type,
+                                        'filename': img_file
+                                    })
+            
+            # Sort class names for consistency
+            class_names = sorted(class_names)
+            num_classes = len(class_names)
+            
+            # Create label mapping
+            class_to_idx = {cls: idx for idx, cls in enumerate(class_names)}
+            
+            # Create DataFrame from collected images
+            df = pd.DataFrame(all_images)
+            df['label'] = df['class_name'].map(class_to_idx)
+            
+            return df, class_names, num_classes
+            
+        except Exception as e:
+            print(f"Error loading snake dataset: {e}")
+            raise
+    
+    def _create_split(self):
+        """Use the existing train/test split from the dataset."""
+        if len(self.df) == 0:
+            raise ValueError("No valid samples found in the dataset")
+        
+        # Use the existing train/test split from the dataset directory structure
+        if self.train:
+            self.data = self.df[self.df['split'] == 'train'].reset_index(drop=True)
+        else:
+            self.data = self.df[self.df['split'] == 'test'].reset_index(drop=True)
+        
+        print(f"{'Train' if self.train else 'Test'} split has {len(self.data)} samples")
+        
+        # Show class distribution
+        if len(self.data) > 0:
+            class_counts = self.data['class_name'].value_counts()
+            print(f"Classes in {'train' if self.train else 'test'} split: {len(class_counts)}")
+            if len(class_counts) <= 10:
+                print(f"Class distribution: {dict(class_counts)}")
+            else:
+                print(f"Top 5 classes: {dict(class_counts.head())}")
+    
+    def __len__(self):
+        return len(self.data)
+    
+    def __getitem__(self, idx):
+        """Get a sample from the dataset."""
+        if torch.is_tensor(idx):
+            idx = idx.tolist()
+        
+        # Get image path and label
+        image_path = self.data.iloc[idx]['image_path']
+        label = self.data.iloc[idx]['label']
+        
+        # Load image
+        try:
+            image = Image.open(image_path).convert('RGB')
+        except Exception as e:
+            print(f"Error loading image {image_path}: {e}")
+            # Return a black image as fallback
+            image = Image.new('RGB', (224, 224), color=(0, 0, 0))
+        
+        # Apply transforms
+        if self.transform:
+            image = self.transform(image)
+        
+        return image, label
+
+
+class Snake135Dataset(BaseSnakeDataset):
+    """Custom dataset for snake species classification using Kaggle dataset."""
+    
+    def __init__(self, data_dir: str = './data', train: bool = True, transform=None):
+        """
+        Initialize the Snake135 Dataset.
+        
+        Args:
+            data_dir: Directory to store the dataset
+            train: Whether to load training or test split
+            transform: Optional transform to be applied on a sample
+        """
+        super().__init__(data_dir, train, transform)
+    
+    def _load_data(self):
+        """Load the dataset from Kaggle."""
+        return self._load_kaggle_data()
     
     def _load_kaggle_data(self):
         """Load and process the snake dataset from Kaggle."""
@@ -107,54 +234,87 @@ class SnakeDataset(Dataset):
         except Exception as e:
             print(f"Error loading snake dataset: {e}")
             raise
+
+
+class Snake12Dataset(BaseSnakeDataset):
+    """Custom dataset for 12-class snake species classification using iNaturalist snake dataset."""
     
-    def _create_split(self):
-        """Use the existing train/test split from the dataset."""
-        if len(self.df) == 0:
-            raise ValueError("No valid samples found in the dataset")
+    def __init__(self, data_dir: str = './data', train: bool = True, transform=None):
+        """
+        Initialize the Snake12 Dataset.
         
-        # Use the existing train/test split from the dataset directory structure
-        if self.train:
-            self.data = self.df[self.df['split'] == 'train'].reset_index(drop=True)
-        else:
-            self.data = self.df[self.df['split'] == 'test'].reset_index(drop=True)
-        
-        print(f"{'Train' if self.train else 'Test'} split has {len(self.data)} samples")
-        
-        # Show class distribution
-        if len(self.data) > 0:
-            class_counts = self.data['class_name'].value_counts()
-            print(f"Classes in {'train' if self.train else 'test'} split: {len(class_counts)}")
-            if len(class_counts) <= 10:
-                print(f"Class distribution: {dict(class_counts)}")
-            else:
-                print(f"Top 5 classes: {dict(class_counts.head())}")
+        Args:
+            data_dir: Directory containing the dataset (default: './data')
+            train: Whether to load training or test split
+            transform: Optional transform to be applied on a sample
+        """
+        super().__init__(data_dir, train, transform)
     
-    def __len__(self):
-        return len(self.data)
+    def _load_data(self):
+        """Load the dataset from local directory."""
+        return self._load_local_data()
     
-    def __getitem__(self, idx):
-        """Get a sample from the dataset."""
-        if torch.is_tensor(idx):
-            idx = idx.tolist()
+    def _load_local_data(self):
+        """Load and process the snake dataset from local directory."""
+        dataset_path = os.path.join(self.data_dir, 'snake12')
         
-        # Get image path and label
-        image_path = self.data.iloc[idx]['image_path']
-        label = self.data.iloc[idx]['label']
-        
-        # Load image
         try:
-            image = Image.open(image_path).convert('RGB')
+            # Check if dataset directory exists
+            if not os.path.exists(dataset_path):
+                raise FileNotFoundError(f"Dataset directory not found: {dataset_path}")
+            
+            # Check for train and test directories
+            train_dir = os.path.join(dataset_path, 'train')
+            test_dir = os.path.join(dataset_path, 'test')
+            
+            if not os.path.exists(train_dir) or not os.path.exists(test_dir):
+                raise FileNotFoundError(f"Train or test directories not found in {dataset_path}")
+            
+            # Collect all images and their labels from directory structure
+            all_images = []
+            class_names = []
+            
+            # Process both train and test directories to get all classes
+            for split_dir in [train_dir, test_dir]:
+                if os.path.exists(split_dir):
+                    for class_dir in os.listdir(split_dir):
+                        class_path = os.path.join(split_dir, class_dir)
+                        if os.path.isdir(class_path):
+                            if class_dir not in class_names:
+                                class_names.append(class_dir)
+                            
+                            # Get all images in this class directory
+                            for img_file in os.listdir(class_path):
+                                if img_file.lower().endswith(('.png', '.jpg', '.jpeg')):
+                                    img_path = os.path.join(class_path, img_file)
+                                    split_type = os.path.basename(split_dir)  # 'train' or 'test'
+                                    all_images.append({
+                                        'image_path': img_path,
+                                        'class_name': class_dir,
+                                        'split': split_type,
+                                        'filename': img_file
+                                    })
+            
+            # Sort class names for consistency
+            class_names = sorted(class_names)
+            num_classes = len(class_names)
+            
+            # Create label mapping
+            class_to_idx = {cls: idx for idx, cls in enumerate(class_names)}
+            
+            # Create DataFrame from collected images
+            df = pd.DataFrame(all_images)
+            df['label'] = df['class_name'].map(class_to_idx)
+            
+            print(f"Found {num_classes} snake species in iNaturalist dataset")
+            print(f"Total images: {len(df)}")
+            print(f"Classes: {class_names}")
+            
+            return df, class_names, num_classes
+            
         except Exception as e:
-            print(f"Error loading image {image_path}: {e}")
-            # Return a black image as fallback
-            image = Image.new('RGB', (224, 224), color=(0, 0, 0))
-        
-        # Apply transforms
-        if self.transform:
-            image = self.transform(image)
-        
-        return image, label
+            print(f"Error loading snake-12 dataset: {e}")
+            raise
 
 
 def get_dataset(dataset_name: str, data_dir: str = './data'):
@@ -207,7 +367,7 @@ def get_dataset(dataset_name: str, data_dir: str = './data'):
             transforms.Normalize(cifar100_mean, cifar100_std),
         ])
 
-        # Create datasets using our custom SnakeDataset class
+        # Create datasets using torchvision
         train_dataset = torchvision.datasets.CIFAR100(
             root=data_dir, train=True, download=True, transform=transform_train
         )
@@ -243,14 +403,56 @@ def get_dataset(dataset_name: str, data_dir: str = './data'):
             transforms.Normalize(snake_mean, snake_std),
         ])
         
-        # Create datasets using our custom SnakeDataset class
+        # Create datasets using our custom Snake135Dataset class
         print("Loading snake dataset...")
-        train_dataset = SnakeDataset(
+        train_dataset = Snake135Dataset(
             data_dir=data_dir, 
             train=True, 
             transform=transform_train,
         )
-        test_dataset = SnakeDataset(
+        test_dataset = Snake135Dataset(
+            data_dir=data_dir, 
+            train=False, 
+            transform=transform_test,
+        )
+        # Get the number of classes and class names from the dataset
+        num_classes = train_dataset.num_classes
+        class_names = train_dataset.class_names
+        
+    elif dataset_name.lower() == 'snake12':
+        # Snake-12 dataset normalization values (using similar to original snake dataset)
+        input_size = 224
+        imagenet_mean = (0.485, 0.456, 0.406)
+        imagenet_std = (0.229, 0.224, 0.225)
+        # Use ImageNet normalization for better transfer learning
+        snake_mean = imagenet_mean
+        snake_std = imagenet_std
+
+        transform_train = transforms.Compose([
+            transforms.Resize((256, 256)),  # Resize larger, then crop
+            transforms.RandomResizedCrop(input_size),  # Mimics ImageNet augmentation
+            transforms.RandomHorizontalFlip(p=0.5),
+            transforms.RandomRotation(degrees=10),
+            transforms.ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1),
+            transforms.ToTensor(),
+            transforms.Normalize(snake_mean, snake_std),
+        ])
+
+        transform_test = transforms.Compose([
+            transforms.Resize((256, 256)),
+            transforms.CenterCrop(input_size),  # Standard for ImageNet
+            transforms.ToTensor(),
+            transforms.Normalize(snake_mean, snake_std),
+        ])
+        
+        # Create datasets using our custom Snake12Dataset class
+        print("Loading snake12 dataset...")
+        train_dataset = Snake12Dataset(
+            data_dir=data_dir, 
+            train=True, 
+            transform=transform_train,
+        )
+        test_dataset = Snake12Dataset(
             data_dir=data_dir, 
             train=False, 
             transform=transform_test,
@@ -260,7 +462,7 @@ def get_dataset(dataset_name: str, data_dir: str = './data'):
         class_names = train_dataset.class_names
         
     else:
-        raise ValueError(f"Unsupported dataset: {dataset_name}. Choose 'cifar10', 'cifar100', or 'snake'")
+        raise ValueError(f"Unsupported dataset: {dataset_name}. Choose 'cifar10', 'cifar100', 'snake', or 'snake12'")
     
     return train_dataset, test_dataset, num_classes, class_names, input_size
 
