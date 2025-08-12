@@ -122,7 +122,7 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             # Calculate F1 score
             predicted_cpu = predicted.cpu().numpy()
             targets_cpu = targets.cpu().numpy()
-            current_f1 = f1_score(targets_cpu, predicted_cpu, average='macro') * 100.0
+            current_f1 = f1_score(targets_cpu, predicted_cpu, average='weighted') * 100.0
             
             print(f'Epoch: {epoch}, Batch: {batch_idx}, Loss: {current_loss:.4f}, Acc: {current_acc:.2f}%, F1: {current_f1:.2f}%')
             
@@ -213,7 +213,7 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes):
     accuracy = 100.0 * correct / total
     
     # Calculate F1 score
-    f1 = f1_score(all_targets, all_predictions, average='macro') * 100.0
+    f1 = f1_score(all_targets, all_predictions, average='weighted') * 100.0
     
     return test_losses, accuracy, f1
 
