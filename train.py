@@ -20,7 +20,7 @@ from typing import Dict, List, Tuple
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
 from src.jd import NUPGrad, PNUPGrad
-from sklearn.metrics import f1_score
+from sklearn.metrics import balanced_accuracy_score, f1_score, top_k_accuracy_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from utils import get_dataset, create_resnet, check_class_distribution
 from torch.utils.data import DataLoader
@@ -210,12 +210,16 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes):
         print(f"Warning: Error converting final test losses to CPU: {e}")
         test_losses = np.zeros(num_classes)  # Fallback to zeros
     
-    accuracy = 100.0 * correct / total
+    # accuracy = 100.0 * correct / total
+
+    top1 = correct / total * 100.0
+
+    balanced_top1 = balanced_accuracy_score(all_targets, all_predictions) * 100.0
     
     # Calculate F1 score
     f1 = f1_score(all_targets, all_predictions, average='weighted') * 100.0
     
-    return test_losses, accuracy, f1
+    return test_losses, top1, balanced_top1, f1
 
 
 def main(args):
@@ -370,7 +374,7 @@ def main(args):
         train_losses, train_acc = train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch)
         
         # Evaluate
-        test_losses, test_acc, test_f1 = evaluate(model, test_loader, criterion, aggregator, device, num_classes)
+        test_losses, test_acc, test_balanced_acc, test_f1 = evaluate(model, test_loader, criterion, aggregator, device, num_classes)
         
         # Update scheduler
         if epoch < int(args.epochs * 0.8):
@@ -378,7 +382,7 @@ def main(args):
         
         # Log results
         logger.info(f'Train Loss: {np.mean(train_losses):.4f}, Train Acc: {train_acc:.2f}%')
-        logger.info(f'Test Loss: {np.mean(test_losses):.4f}, Test Acc: {test_acc:.2f}%, Test F1: {test_f1:.2f}%')
+        logger.info(f'Test Loss: {np.mean(test_losses):.4f}, Test Acc: {test_acc:.2f}%, Test Balanced Acc: {test_balanced_acc:.2f}%, Test F1: {test_f1:.2f}%')
         
         # Wandb logging
         log_dict = {
@@ -387,6 +391,7 @@ def main(args):
             'train/accuracy': train_acc,
             'test/total_loss': np.mean(test_losses),
             'test/accuracy': test_acc,
+            'test/balanced_accuracy': test_balanced_acc,
             'test/f1': test_f1,
             'learning_rate': scheduler.get_last_lr()[0],
         }
@@ -413,6 +418,8 @@ def main(args):
             'best_acc': best_acc,
             'train_losses': train_losses,
             'test_losses': test_losses,
+            'test_balanced_acc': test_balanced_acc,
+            'test_f1': test_f1,
             'wandb_run_id': wandb_run_id,
         }
         
