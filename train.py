@@ -22,7 +22,7 @@ from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG
 from src.jd import NUPGrad, PNUPGrad
 from sklearn.metrics import balanced_accuracy_score, f1_score, top_k_accuracy_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
-from utils import get_dataset, create_resnet, check_class_distribution
+from utils import get_dataset, create_model, check_class_distribution
 from torch.utils.data import DataLoader
 
 def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch=1):
@@ -244,7 +244,9 @@ def main(args):
     
     # Load dataset
     logger.info(f'Loading {args.dataset.upper()} dataset...')
-    train_dataset, test_dataset, num_classes, class_names, input_size = get_dataset(args.dataset, args.data_dir)
+    train_dataset, test_dataset, num_classes, class_names, input_size = get_dataset(dataset_name=args.dataset, 
+                                                                                    data_dir=args.data_dir, 
+                                                                                    imbalance_factor=args.imbalance_factor)
     
     train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=16, pin_memory=False, drop_last=True)
     test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=16, pin_memory=False, drop_last=True)
@@ -256,7 +258,7 @@ def main(args):
     
     # Create model
     logger.info(f'Creating {args.model} model...')
-    model = create_resnet(args.model, num_classes, input_size, args.pretrained).to(device)
+    model = create_model(args.model, num_classes, input_size, args.pretrained).to(device)
 
     objective = nn.CrossEntropyLoss(reduction='none')
         
@@ -445,10 +447,13 @@ def main(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Multi-Objective ResNet-18 Training on CIFAR')
-    parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar100', 'snake', 'snake12'], 
+    parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar10-lt', 'cifar100', 'cifar100-lt', 
+                                                        'snake', 'snake12'], 
                        default='cifar10', help='Dataset to use')
+    parser.add_argument('--imbalance_factor', type=int, default=50, help='Imbalance factor for long-tailed datasets')
     parser.add_argument('--model', type=str, default='resnet18', help='Model name', 
-                        choices=['resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152'])
+                        choices=['resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 
+                                 'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'])
     parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
     parser.add_argument('--aggregator', type=str, default=None, help='Aggregator name', 
                         choices=['mean', 'upgrad', 'pcgrad', 'amtl', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])

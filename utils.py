@@ -8,6 +8,7 @@ import kagglehub
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from PIL import Image
+import numpy as np
 
 
 class BaseSnakeDataset(Dataset):
@@ -139,6 +140,147 @@ class BaseSnakeDataset(Dataset):
             image = self.transform(image)
         
         return image, label
+
+
+class BaseLongTailDataset(Dataset):
+    """Base class for creating long-tailed versions of standard datasets."""
+    
+    def __init__(self, base_dataset, imbalance_factor=10, num_classes=None):
+        """
+        Create a long-tailed version of the base dataset.
+        
+        Args:
+            base_dataset: The original balanced dataset
+            imbalance_factor: Factor controlling the imbalance (higher = more imbalanced)
+            num_classes: Number of classes in the dataset
+        """
+        self.base_dataset = base_dataset
+        self.imbalance_factor = imbalance_factor
+        
+        # Get all targets from the base dataset
+        if hasattr(base_dataset, 'targets'):
+            targets = np.array(base_dataset.targets)
+        elif hasattr(base_dataset, 'labels'):
+            targets = np.array(base_dataset.labels)
+        else:
+            # Fallback: iterate through dataset to get targets
+            targets = []
+            for _, target in base_dataset:
+                targets.append(target)
+            targets = np.array(targets)
+        
+        if num_classes is None:
+            num_classes = len(np.unique(targets))
+        
+        self.num_classes = num_classes
+        self.class_names = getattr(base_dataset, 'class_names', [f'class_{i}' for i in range(num_classes)])
+        
+        # Create long-tailed indices
+        self.indices = self._create_imbalanced_indices(targets, num_classes, imbalance_factor)
+        
+    def _create_imbalanced_indices(self, targets, num_classes, imbalance_factor):
+        """
+        Create indices for long-tailed distribution using exponential decay.
+        
+        Formula: N_j = N_max * (imbalance_factor)^(-j/(C-1))
+        where j is the class index and C is the total number of classes.
+        """
+        # Group indices by class
+        class_indices = {i: [] for i in range(num_classes)}
+        for idx, target in enumerate(targets):
+            class_indices[target].append(idx)
+        
+        # Calculate number of samples per class using exponential decay
+        selected_indices = []
+        samples_per_class = []
+        
+        for class_id in range(num_classes):
+            available_samples = len(class_indices[class_id])
+            
+            # Calculate target number of samples for this class
+            if num_classes == 1:
+                ratio = 1.0
+            else:
+                ratio = (imbalance_factor) ** (-class_id / (num_classes - 1))
+            
+            # Find the maximum number of samples in any class
+            max_samples = max(len(indices) for indices in class_indices.values())
+            target_samples = int(max_samples * ratio)
+            
+            # Take minimum of target and available samples
+            num_samples = min(target_samples, available_samples)
+            samples_per_class.append(num_samples)
+            
+            # Randomly select samples from this class
+            if num_samples > 0:
+                selected_class_indices = np.random.choice(
+                    class_indices[class_id], 
+                    size=num_samples, 
+                    replace=False
+                )
+                selected_indices.extend(selected_class_indices)
+        
+        print(f"Long-tailed dataset created with imbalance factor {imbalance_factor}")
+        print(f"Samples per class: {samples_per_class}")
+        print(f"Total samples: {len(selected_indices)} (original: {len(targets)})")
+        
+        return selected_indices
+    
+    def __len__(self):
+        return len(self.indices)
+    
+    def __getitem__(self, idx):
+        original_idx = self.indices[idx]
+        return self.base_dataset[original_idx]
+
+
+class CIFAR10LTDataset(BaseLongTailDataset):
+    """CIFAR-10 Long-Tail dataset with configurable imbalance."""
+    
+    def __init__(self, root='./data', train=True, transform=None, imbalance_factor=10):
+        """
+        Initialize CIFAR-10-LT dataset.
+        
+        Args:
+            root: Root directory for dataset
+            train: Whether to use training or test set
+            transform: Optional transform to be applied
+            imbalance_factor: Factor controlling class imbalance (higher = more imbalanced)
+        """
+        # Load the original CIFAR-10 dataset
+        base_dataset = torchvision.datasets.CIFAR10(
+            root=root, train=train, download=True, transform=transform
+        )
+        
+        # Store class names
+        self.class_names = ['airplane', 'automobile', 'bird', 'cat', 'deer', 
+                           'dog', 'frog', 'horse', 'ship', 'truck']
+        
+        super().__init__(base_dataset, imbalance_factor, num_classes=10)
+
+
+class CIFAR100LTDataset(BaseLongTailDataset):
+    """CIFAR-100 Long-Tail dataset with configurable imbalance."""
+    
+    def __init__(self, root='./data', train=True, transform=None, imbalance_factor=10):
+        """
+        Initialize CIFAR-100-LT dataset.
+        
+        Args:
+            root: Root directory for dataset
+            train: Whether to use training or test set
+            transform: Optional transform to be applied
+            imbalance_factor: Factor controlling class imbalance (higher = more imbalanced)
+        """
+        # Load the original CIFAR-100 dataset
+        base_dataset = torchvision.datasets.CIFAR100(
+            root=root, train=train, download=True, transform=transform
+        )
+        
+        # Store class names (CIFAR-100 doesn't have readable class names by default)
+        self.class_names = [f'class_{i}' for i in range(100)]
+        
+        super().__init__(base_dataset, imbalance_factor, num_classes=100)
 
 
 class Snake135Dataset(BaseSnakeDataset):
@@ -317,8 +459,14 @@ class Snake12Dataset(BaseSnakeDataset):
             raise
 
 
-def get_dataset(dataset_name: str, data_dir: str = './data'):
-    """Load CIFAR-10, CIFAR-100, or Snake dataset with appropriate transforms."""
+def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: int = 50):
+    """Load CIFAR-10, CIFAR-100, CIFAR-10-LT, CIFAR-100-LT, or Snake dataset with appropriate transforms.
+    
+    Args:
+        dataset_name: Name of the dataset ('cifar10', 'cifar100', 'cifar10-lt', 'cifar100-lt', 'snake', 'snake12')
+        data_dir: Directory to store/load the dataset
+        imbalance_factor: For long-tailed datasets, factor controlling class imbalance (higher = more imbalanced)
+    """
     
     if dataset_name.lower() == 'cifar10':
         # CIFAR-10 normalization values
@@ -348,6 +496,34 @@ def get_dataset(dataset_name: str, data_dir: str = './data'):
         num_classes = 10
         class_names = ['airplane', 'automobile', 'bird', 'cat', 'deer', 
                       'dog', 'frog', 'horse', 'ship', 'truck']
+    elif dataset_name.lower() == 'cifar10-lt':
+        # CIFAR-10-LT (Long-Tail) normalization values (same as CIFAR-10)
+        cifar10_mean = (0.4914, 0.4822, 0.4465)
+        cifar10_std = (0.2023, 0.1994, 0.2010)
+        input_size = 32
+        
+        transform_train = transforms.Compose([
+            transforms.RandomCrop(input_size, padding=4),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize(cifar10_mean, cifar10_std),
+        ])
+        
+        transform_test = transforms.Compose([
+            transforms.ToTensor(),
+            transforms.Normalize(cifar10_mean, cifar10_std),
+        ])
+        
+        # Create long-tailed CIFAR-10 datasets
+        train_dataset = CIFAR10LTDataset(
+            root=data_dir, train=True, transform=transform_train, imbalance_factor=imbalance_factor
+        )
+        test_dataset = CIFAR10LTDataset(
+            root=data_dir, train=False, transform=transform_test, imbalance_factor=imbalance_factor
+        )
+        num_classes = 10
+        class_names = ['airplane', 'automobile', 'bird', 'cat', 'deer', 
+                      'dog', 'frog', 'horse', 'ship', 'truck']
     elif dataset_name.lower() == 'cifar100':
         # CIFAR-100 normalization values
         # Mean and std calculated from CIFAR-100 training set
@@ -373,6 +549,35 @@ def get_dataset(dataset_name: str, data_dir: str = './data'):
         )
         test_dataset = torchvision.datasets.CIFAR100(
             root=data_dir, train=False, download=True, transform=transform_test
+        )
+        # Get the number of classes and class names from the dataset
+        num_classes = 100
+        class_names = [f'class_{i}' for i in range(100)]  # CIFAR-100 has 100 classes
+        
+    elif dataset_name.lower() == 'cifar100-lt':
+        # CIFAR-100-LT (Long-Tail) normalization values (same as CIFAR-100)
+        cifar100_mean = (0.5071, 0.4867, 0.4408)
+        cifar100_std = (0.2675, 0.2565, 0.2761)
+        input_size = 32
+        
+        transform_train = transforms.Compose([
+            transforms.RandomCrop(input_size, padding=4),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize(cifar100_mean, cifar100_std),
+        ])
+        
+        transform_test = transforms.Compose([
+            transforms.ToTensor(),
+            transforms.Normalize(cifar100_mean, cifar100_std),
+        ])
+
+        # Create long-tailed CIFAR-100 datasets
+        train_dataset = CIFAR100LTDataset(
+            root=data_dir, train=True, transform=transform_train, imbalance_factor=imbalance_factor
+        )
+        test_dataset = CIFAR100LTDataset(
+            root=data_dir, train=False, transform=transform_test, imbalance_factor=imbalance_factor
         )
         # Get the number of classes and class names from the dataset
         num_classes = 100
@@ -462,7 +667,7 @@ def get_dataset(dataset_name: str, data_dir: str = './data'):
         class_names = train_dataset.class_names
         
     else:
-        raise ValueError(f"Unsupported dataset: {dataset_name}. Choose 'cifar10', 'cifar100', 'snake', or 'snake12'")
+        raise ValueError(f"Unsupported dataset: {dataset_name}. Choose 'cifar10', 'cifar100', 'cifar10-lt', 'cifar100-lt', 'snake', or 'snake12'")
     
     return train_dataset, test_dataset, num_classes, class_names, input_size
 
@@ -473,7 +678,7 @@ def check_class_distribution(targets: torch.Tensor, num_classes: int) -> bool:
             return False
     return True
 
-def create_resnet(type: str, num_classes: int, input_size: int, pretrained: bool):
+def create_model(type: str, num_classes: int, input_size: int, pretrained: bool):
     """Create ResNet-18 model for CIFAR classification."""
     init_weights = "DEFAULT" if pretrained else None
     print(f"Initializing {type} model with weights: {init_weights}")
@@ -488,8 +693,14 @@ def create_resnet(type: str, num_classes: int, input_size: int, pretrained: bool
         model = torchvision.models.resnet101(weights=init_weights)
     elif type == 'resnet152':
         model = torchvision.models.resnet152(weights=init_weights)
+    elif type == 'resnext50_32x4d':
+        model = torchvision.models.resnext50_32x4d(weights=init_weights)
+    elif type == 'resnext101_32x8d':
+        model = torchvision.models.resnext101_32x8d(weights=init_weights)
+    elif type == 'resnext101_64x4d':
+        model = torchvision.models.resnext101_64x4d(weights=init_weights)
     else:
-        raise ValueError(f'Unsupported model: {type}, only resnet18, resnet34, resnet50, resnet101, resnet152 are supported')
+        raise ValueError(f'Unsupported model: {type}, only resnet18, resnet34, resnet50, resnet101, resnet152, resnext50_32x4d, resnext101_32x4d, resnext152_32x4d are supported')
     
     if input_size == 32:
         # Modify first conv layer for CIFAR (32x32) instead of ImageNet (224x224)

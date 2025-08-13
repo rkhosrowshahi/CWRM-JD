@@ -5,3 +5,5 @@ checkpoints/
 data/
 logs/
 wandb/
+*.ipynb
+test_cifar_lt.py
