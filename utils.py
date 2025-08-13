@@ -515,11 +515,12 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         ])
         
         # Create long-tailed CIFAR-10 datasets
+        # Train set: long-tailed, Test set: original balanced
         train_dataset = CIFAR10LTDataset(
             root=data_dir, train=True, transform=transform_train, imbalance_factor=imbalance_factor
         )
-        test_dataset = CIFAR10LTDataset(
-            root=data_dir, train=False, transform=transform_test, imbalance_factor=imbalance_factor
+        test_dataset = torchvision.datasets.CIFAR10(
+            root=data_dir, train=False, download=True, transform=transform_test
         )
         num_classes = 10
         class_names = ['airplane', 'automobile', 'bird', 'cat', 'deer', 
@@ -573,11 +574,12 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         ])
 
         # Create long-tailed CIFAR-100 datasets
+        # Train set: long-tailed, Test set: original balanced
         train_dataset = CIFAR100LTDataset(
             root=data_dir, train=True, transform=transform_train, imbalance_factor=imbalance_factor
         )
-        test_dataset = CIFAR100LTDataset(
-            root=data_dir, train=False, transform=transform_test, imbalance_factor=imbalance_factor
+        test_dataset = torchvision.datasets.CIFAR100(
+            root=data_dir, train=False, download=True, transform=transform_test
         )
         # Get the number of classes and class names from the dataset
         num_classes = 100
