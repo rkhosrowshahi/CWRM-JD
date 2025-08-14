@@ -32,7 +32,7 @@ def main(args):
     # Active commands from scripts.bat (uncommented lines)
     base_commands = [
         {
-            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200",
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200",
             "desc": f"{dataset} training with imbalance factor 50"
         },
         {
@@ -52,7 +52,7 @@ def main(args):
             "desc": f"{dataset} training with imbalance factor 50 and pnupgrad aggregator"
         },
         {
-            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200",
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200",
             "desc": f"{dataset} training with imbalance factor 100"
         },
         {
@@ -72,7 +72,7 @@ def main(args):
             "desc": f"{dataset} training with imbalance factor 100 and pnupgrad aggregator"
         },
         {
-            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200",
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200",
             "desc": f"{dataset} training with imbalance factor 200"
         },
         {
@@ -118,7 +118,7 @@ if __name__ == "__main__":
     print(f"🚀 Script started at: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
 
     parser = argparse.ArgumentParser(description='Run training scripts')
-    parser.add_argument('--dataset', type=str, default='cifar10', choices=['cifar10', 'cifar100'], help='Dataset to use')
+    parser.add_argument('--dataset', type=str, default='cifar100-lt', choices=['cifar10-lt', 'cifar100-lt'], help='Dataset to use')
     args = parser.parse_args()
 
     try:
