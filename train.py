@@ -328,7 +328,7 @@ def main(args):
     random.seed(args.seed)
     torch.cuda.manual_seed(args.seed)
     torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = True
+    torch.backends.cudnn.benchmark = False
     
     # Setup logging
     logging.basicConfig(level=logging.INFO)
@@ -378,9 +378,8 @@ def main(args):
     criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
     if args.aggregator is None:
         aggregator = None
-        # criterion = EmpiricalRiskMinimizationLoss(objective=objective)
+        args.aggregator = 'none'
     else:
-        # criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
         if args.aggregator == 'mean':
             aggregator = Mean()
         elif args.aggregator == 'upgrad':
@@ -416,6 +415,7 @@ def main(args):
         "name": f"{args.dataset}_bs{args.batch_size}_lr{args.lr}_epochs{args.epochs}_pretrained_{args.aggregator}",
         "config": {
             "dataset": args.dataset,
+            "imbalance_factor": args.imbalance_factor,
             "batch_size": args.batch_size,
             "epochs": args.epochs,
             "learning_rate": args.lr,
@@ -425,7 +425,7 @@ def main(args):
             "seed": args.seed,
             "aggregator": args.aggregator,
         },
-        "tags": [args.dataset, args.model, args.aggregator]
+        "tags": [tag for tag in [args.dataset, args.model, args.aggregator] if tag is not None]
     }
     
     # If resuming and we have a wandb run ID, use it
