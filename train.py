@@ -13,17 +13,65 @@ import time
 import numpy as np
 import torch
 import torch.nn as nn
-import torch.optim as optim 
 import wandb
 import logging
-from typing import Dict, List, Tuple
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
 from src.jd import NUPGrad, PNUPGrad
 from sklearn.metrics import balanced_accuracy_score, f1_score, top_k_accuracy_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
-from utils import get_dataset, create_model, check_class_distribution
+from src.utils.utils import get_dataset, create_model, check_class_distribution, get_optimizer, get_scheduler
 from torch.utils.data import DataLoader
+from collections import Counter
+
+def get_class_sample_counts(dataset, num_classes):
+    """Get the number of samples per class in the dataset."""
+    # For long-tail datasets, try to get the stored samples_per_class
+    if hasattr(dataset, '_create_imbalanced_indices'):
+        # This is a long-tail dataset, we need to count actual samples
+        class_counts = [0] * num_classes
+        if hasattr(dataset, 'indices'):
+            # Count classes from the selected indices
+            for idx in dataset.indices:
+                _, label = dataset.base_dataset[idx]
+                class_counts[label] += 1
+        else:
+            # Fallback: iterate through the dataset
+            for _, label in dataset:
+                class_counts[label] += 1
+        return class_counts
+    else:
+        # For regular datasets
+        if hasattr(dataset, 'targets'):
+            targets = dataset.targets
+        elif hasattr(dataset, 'labels'):
+            targets = dataset.labels
+        else:
+            # Fallback: iterate through dataset
+            targets = []
+            for _, label in dataset:
+                targets.append(label)
+        
+        # Count occurrences of each class
+        counter = Counter(targets)
+        class_counts = [counter.get(i, 0) for i in range(num_classes)]
+        return class_counts
+
+def categorize_classes_by_sample_count(class_counts):
+    """Categorize classes into Many (>100), Medium (20-100), Few (<20) based on sample counts."""
+    many_classes = []
+    medium_classes = []
+    few_classes = []
+    
+    for class_id, count in enumerate(class_counts):
+        if count > 100:
+            many_classes.append(class_id)
+        elif count >= 20:
+            medium_classes.append(class_id)
+        else:
+            few_classes.append(class_id)
+    
+    return many_classes, medium_classes, few_classes
 
 def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch=1):
     """Train for one epoch."""
@@ -94,7 +142,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         
         # Add gradient clipping to prevent gradient explosion
         # torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        
         optimizer.step()
         
         # Update running losses - ensure safe conversion from GPU to CPU
@@ -149,7 +196,7 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
     return running_losses, epoch_accuracy
 
 
-def evaluate(model, test_loader, criterion, aggregator, device, num_classes):
+def evaluate(model, test_loader, criterion, aggregator, device, num_classes, many_classes=None, medium_classes=None, few_classes=None):
     """Evaluate the model on test set."""
     model.eval()
     test_losses = torch.zeros(num_classes, device=device)
@@ -159,6 +206,10 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes):
     # Collect all predictions and targets for F1 score calculation
     all_predictions = []
     all_targets = []
+    
+    # Track per-class correct predictions and totals for group-wise accuracy
+    class_correct = torch.zeros(num_classes, device=device)
+    class_total = torch.zeros(num_classes, device=device)
     
     with torch.no_grad():
         for inputs, targets in test_loader:
@@ -187,6 +238,13 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes):
             _, predicted = outputs.max(1)
             total += targets.size(0)
             correct += predicted.eq(targets).sum().item()
+            
+            # Update per-class accuracy tracking
+            for i in range(targets.size(0)):
+                label = targets[i]
+                class_total[label] += 1
+                if predicted[i] == label:
+                    class_correct[label] += 1
             
             # Collect predictions and targets for F1 score with error handling
             try:
@@ -219,7 +277,48 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes):
     # Calculate F1 score
     f1 = f1_score(all_targets, all_predictions, average='weighted') * 100.0
     
-    return test_losses, top1, balanced_top1, f1
+    # Calculate group-wise accuracies if class categories are provided
+    many_acc = medium_acc = few_acc = None
+    
+    if many_classes is not None and medium_classes is not None and few_classes is not None:
+        try:
+            # Synchronize CUDA before conversion
+            if device.type == 'cuda':
+                torch.cuda.synchronize()
+            
+            # Convert to CPU
+            class_correct_cpu = class_correct.cpu()
+            class_total_cpu = class_total.cpu()
+            
+            # Calculate Many classes accuracy (>100 samples)
+            if len(many_classes) > 0:
+                many_correct = sum(class_correct_cpu[i] for i in many_classes)
+                many_total = sum(class_total_cpu[i] for i in many_classes)
+                many_acc = (many_correct / many_total * 100.0).item() if many_total > 0 else 0.0
+            else:
+                many_acc = 0.0
+                
+            # Calculate Medium classes accuracy (20-100 samples)
+            if len(medium_classes) > 0:
+                medium_correct = sum(class_correct_cpu[i] for i in medium_classes)
+                medium_total = sum(class_total_cpu[i] for i in medium_classes)
+                medium_acc = (medium_correct / medium_total * 100.0).item() if medium_total > 0 else 0.0
+            else:
+                medium_acc = 0.0
+                
+            # Calculate Few classes accuracy (<20 samples)
+            if len(few_classes) > 0:
+                few_correct = sum(class_correct_cpu[i] for i in few_classes)
+                few_total = sum(class_total_cpu[i] for i in few_classes)
+                few_acc = (few_correct / few_total * 100.0).item() if few_total > 0 else 0.0
+            else:
+                few_acc = 0.0
+                
+        except RuntimeError as e:
+            print(f"Warning: Error calculating group accuracies: {e}")
+            many_acc = medium_acc = few_acc = 0.0
+    
+    return test_losses, top1, many_acc, medium_acc, few_acc, balanced_top1, f1
 
 
 def main(args):
@@ -229,7 +328,7 @@ def main(args):
     random.seed(args.seed)
     torch.cuda.manual_seed(args.seed)
     torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.benchmark = True
     
     # Setup logging
     logging.basicConfig(level=logging.INFO)
@@ -248,13 +347,22 @@ def main(args):
                                                                                     data_dir=args.data_dir, 
                                                                                     imbalance_factor=args.imbalance_factor)
     
-    train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=16, pin_memory=False, drop_last=True)
-    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=16, pin_memory=False, drop_last=True)
+    train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=0, pin_memory=True, drop_last=True)
+    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=0, pin_memory=True, drop_last=True)
     
     logger.info(f'Dataset: {args.dataset.upper()}')
     logger.info(f'Number of classes: {num_classes}')
     logger.info(f'Training samples: {len(train_dataset)}')
     logger.info(f'Test samples: {len(test_dataset)}')
+    
+    # Get class sample counts from training dataset and categorize classes
+    class_counts = get_class_sample_counts(train_dataset, num_classes)
+    many_classes, medium_classes, few_classes = categorize_classes_by_sample_count(class_counts)
+    
+    logger.info(f'Class sample counts: {class_counts}')
+    logger.info(f'Many classes (>100 samples): {len(many_classes)} classes - {many_classes}')
+    logger.info(f'Medium classes (20-100 samples): {len(medium_classes)} classes - {medium_classes}')
+    logger.info(f'Few classes (<20 samples): {len(few_classes)} classes - {few_classes}')
     
     # Create model
     logger.info(f'Creating {args.model} model...')
@@ -263,21 +371,9 @@ def main(args):
     objective = nn.CrossEntropyLoss(reduction='none')
         
     # Setup optimizer and scheduler
-    if args.optimizer == 'sgd':
-        optimizer = optim.SGD(model.parameters(), lr=args.lr, momentum=args.momentum, weight_decay=args.weight_decay)
-    elif args.optimizer == 'adam':
-        optimizer = optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    elif args.optimizer == 'adamw':
-        optimizer = optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    elif args.optimizer == 'rmsprop':
-        optimizer = optim.RMSprop(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    else:
-        raise ValueError(f'Unsupported optimizer: {args.optimizer}')
+    optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, momentum=args.momentum, weight_decay=args.weight_decay)
     
-    # scheduler = optim.lr_scheduler.MultiStepLR(optimizer, milestones=[91, 136], gamma=0.1)
-    scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, 
-                                                     T_max=int(args.epochs * 0.8), 
-                                                     eta_min=1e-6)
+    scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=list(map(int, args.milestones.split(','))), t_max=int(args.epochs))
 
     criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
     if args.aggregator is None:
@@ -328,7 +424,8 @@ def main(args):
             "num_classes": num_classes,
             "seed": args.seed,
             "aggregator": args.aggregator,
-        }
+        },
+        "tags": [args.dataset, args.model, args.aggregator]
     }
     
     # If resuming and we have a wandb run ID, use it
@@ -376,15 +473,23 @@ def main(args):
         train_losses, train_acc = train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch)
         
         # Evaluate
-        test_losses, test_acc, test_balanced_acc, test_f1 = evaluate(model, test_loader, criterion, aggregator, device, num_classes)
+        test_losses, test_acc, many_acc, medium_acc, few_acc, test_balanced_acc, test_f1 = evaluate(
+            model, test_loader, criterion, aggregator, device, num_classes, many_classes, medium_classes, few_classes
+        )
         
         # Update scheduler
-        if epoch < int(args.epochs * 0.8):
+        if args.scheduler == 'cosine' and epoch < int(args.epochs * 0.8):
+            scheduler.step()
+        else:
             scheduler.step()
         
         # Log results
         logger.info(f'Train Loss: {np.mean(train_losses):.4f}, Train Acc: {train_acc:.2f}%')
         logger.info(f'Test Loss: {np.mean(test_losses):.4f}, Test Acc: {test_acc:.2f}%, Test Balanced Acc: {test_balanced_acc:.2f}%, Test F1: {test_f1:.2f}%')
+        
+        # Log group-wise accuracies if available
+        if many_acc is not None and medium_acc is not None and few_acc is not None:
+            logger.info(f'Group Accuracies - Many (>100): {many_acc:.2f}%, Medium (20-100): {medium_acc:.2f}%, Few (<20): {few_acc:.2f}%')
         
         # Wandb logging
         log_dict = {
@@ -393,6 +498,9 @@ def main(args):
             'train/accuracy': train_acc,
             'test/total_loss': np.mean(test_losses),
             'test/accuracy': test_acc,
+            'test/many_accuracy': many_acc,
+            'test/medium_accuracy': medium_acc,
+            'test/few_accuracy': few_acc,
             'test/balanced_accuracy': test_balanced_acc,
             'test/f1': test_f1,
             'learning_rate': scheduler.get_last_lr()[0],
@@ -423,6 +531,9 @@ def main(args):
             'test_balanced_acc': test_balanced_acc,
             'test_f1': test_f1,
             'wandb_run_id': wandb_run_id,
+            'test_many_accuracy': many_acc,
+            'test_medium_accuracy': medium_acc,
+            'test_few_accuracy': few_acc,
         }
         
         # Save latest checkpoint
@@ -459,6 +570,9 @@ if __name__ == '__main__':
                         choices=['mean', 'upgrad', 'pcgrad', 'amtl', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
     parser.add_argument('--optimizer', type=str, default='sgd', help='Optimizer name', 
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
+    parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
+                        choices=['cosine', 'multistep', 'warmup_multistep'])
+    parser.add_argument('--milestones', type=str, default='100,150', help='Milestones for scheduler')
     parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
     parser.add_argument('--epochs', type=int, default=100, help='Number of epochs')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
@@ -469,7 +583,7 @@ if __name__ == '__main__':
     parser.add_argument('--resume', type=str, default='', help='Resume from checkpoint')
     parser.add_argument('--wandb_run_id', type=str, default='', help='WandB run ID to resume (optional)')
     parser.add_argument('--seed', type=int, default=42, help='Random seed')
-    
+        
     args = parser.parse_args()
 
     main(args)

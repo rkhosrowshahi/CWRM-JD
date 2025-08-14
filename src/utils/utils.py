@@ -1,6 +1,7 @@
 import os
 import torch
 import torch.nn as nn
+import torch.optim as optim 
 from torch.utils.data import Dataset
 import torchvision.transforms as transforms
 import torchvision
@@ -9,6 +10,8 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 from PIL import Image
 import numpy as np
+from .autoaug import CIFAR10Policy, Cutout
+from .lr_scheduler import WarmupMultiStepLR
 
 
 class BaseSnakeDataset(Dataset):
@@ -501,11 +504,13 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         cifar10_mean = (0.4914, 0.4822, 0.4465)
         cifar10_std = (0.2023, 0.1994, 0.2010)
         input_size = 32
-        
+
         transform_train = transforms.Compose([
-            transforms.RandomCrop(input_size, padding=4),
+            transforms.RandomCrop(32, padding=4),
             transforms.RandomHorizontalFlip(),
+            CIFAR10Policy(),  # add AutoAug
             transforms.ToTensor(),
+            Cutout(n_holes=1, length=16),
             transforms.Normalize(cifar10_mean, cifar10_std),
         ])
         
@@ -533,9 +538,11 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         input_size = 32
         
         transform_train = transforms.Compose([
-            transforms.RandomCrop(input_size, padding=4),
+            transforms.RandomCrop(32, padding=4),
             transforms.RandomHorizontalFlip(),
+            CIFAR10Policy(),  # add AutoAug
             transforms.ToTensor(),
+            Cutout(n_holes=1, length=16),
             transforms.Normalize(cifar100_mean, cifar100_std),
         ])
         
@@ -679,6 +686,37 @@ def check_class_distribution(targets: torch.Tensor, num_classes: int) -> bool:
         if torch.sum(targets == i) == 0:
             return False
     return True
+
+def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milestones: list, t_max: int):
+    if scheduler_type == 'cosine':
+        return optim.lr_scheduler.CosineAnnealingLR(optimizer, 
+                                                     T_max=t_max, 
+                                                     eta_min=1e-5)
+    elif scheduler_type == 'multistep':
+        return optim.lr_scheduler.MultiStepLR(optimizer, 
+                                              milestones=milestones, 
+                                              gamma=0.1)
+    elif scheduler_type == 'warmup_multistep':
+        return WarmupMultiStepLR(optimizer, 
+                                 milestones=milestones, 
+                                 gamma=0.1, 
+                                 warmup_epochs=5)
+    else:
+        raise ValueError(f'Unsupported scheduler: {scheduler_type}, only warmup is supported')
+    
+
+def get_optimizer(optimizer_type: str, model: nn.Module, lr: float, momentum: float, weight_decay: float):
+    if optimizer_type == 'sgd':
+        optimizer = optim.SGD(model.parameters(), lr=lr, momentum=momentum, weight_decay=weight_decay)
+    elif optimizer_type == 'adam':
+        optimizer = optim.Adam(model.parameters(), lr=lr, betas=(0.9, 0.999), weight_decay=weight_decay)
+    elif optimizer_type == 'adamw':
+        optimizer = optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    elif optimizer_type == 'rmsprop':
+        optimizer = optim.RMSprop(model.parameters(), lr=lr, momentum=momentum, weight_decay=weight_decay)
+    else:
+        raise ValueError(f'Unsupported optimizer: {optimizer_type}')
+    return optimizer
 
 def create_model(type: str, num_classes: int, input_size: int, pretrained: bool):
     """Create ResNet-18 model for CIFAR classification."""
