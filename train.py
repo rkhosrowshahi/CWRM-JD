@@ -374,6 +374,8 @@ def main(args):
     optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, momentum=args.momentum, weight_decay=args.weight_decay)
     
     scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=list(map(int, args.milestones.split(','))), t_max=int(args.epochs))
+    if args.scheduler == 'cosine':
+        args.milestones = 'none'
 
     criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
     if args.aggregator is None:
@@ -419,6 +421,8 @@ def main(args):
             "batch_size": args.batch_size,
             "epochs": args.epochs,
             "learning_rate": args.lr,
+            "scheduler": args.scheduler,
+            "lr_milestones": args.milestones,
             "weight_decay": args.weight_decay,
             "momentum": args.momentum,
             "num_classes": num_classes,
