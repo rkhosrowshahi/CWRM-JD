@@ -462,7 +462,7 @@ class Snake12Dataset(BaseSnakeDataset):
             raise
 
 
-def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: int = 50):
+def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: int = 50, autoaug: bool = False, cutout: bool = False):
     """Load CIFAR-10, CIFAR-100, CIFAR-10-LT, CIFAR-100-LT, or Snake dataset with appropriate transforms.
     
     Args:
@@ -506,11 +506,11 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         input_size = 32
 
         transform_train = transforms.Compose([
-            transforms.RandomCrop(32, padding=4),
+            transforms.RandomCrop(input_size, padding=4),
             transforms.RandomHorizontalFlip(),
-            CIFAR10Policy(),  # add AutoAug
+            CIFAR10Policy() if autoaug else None,  # add AutoAug
             transforms.ToTensor(),
-            Cutout(n_holes=1, length=16),
+            Cutout(n_holes=1, length=16) if cutout else None,
             transforms.Normalize(cifar10_mean, cifar10_std),
         ])
         
@@ -540,9 +540,7 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         transform_train = transforms.Compose([
             transforms.RandomCrop(32, padding=4),
             transforms.RandomHorizontalFlip(),
-            CIFAR10Policy(),  # add AutoAug
             transforms.ToTensor(),
-            Cutout(n_holes=1, length=16),
             transforms.Normalize(cifar100_mean, cifar100_std),
         ])
         
@@ -571,7 +569,9 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         transform_train = transforms.Compose([
             transforms.RandomCrop(input_size, padding=4),
             transforms.RandomHorizontalFlip(),
+            CIFAR10Policy() if autoaug else None,  # add AutoAug
             transforms.ToTensor(),
+            Cutout(n_holes=1, length=16) if cutout else None,
             transforms.Normalize(cifar100_mean, cifar100_std),
         ])
         

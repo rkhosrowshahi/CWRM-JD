@@ -345,7 +345,9 @@ def main(args):
     logger.info(f'Loading {args.dataset.upper()} dataset...')
     train_dataset, test_dataset, num_classes, class_names, input_size = get_dataset(dataset_name=args.dataset, 
                                                                                     data_dir=args.data_dir, 
-                                                                                    imbalance_factor=args.imbalance_factor)
+                                                                                    imbalance_factor=args.imbalance_factor,
+                                                                                    autoaug=args.autoaug,
+                                                                                    cutout=args.cutout)
     
     train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=0, pin_memory=True, drop_last=True)
     test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=0, pin_memory=True, drop_last=True)
@@ -418,6 +420,8 @@ def main(args):
         "config": {
             "dataset": args.dataset,
             "imbalance_factor": args.imbalance_factor,
+            "autoaug": args.autoaug,
+            "cutout": args.cutout,
             "batch_size": args.batch_size,
             "epochs": args.epochs,
             "learning_rate": args.lr,
@@ -565,6 +569,8 @@ if __name__ == '__main__':
     parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar10-lt', 'cifar100', 'cifar100-lt', 
                                                         'snake', 'snake12'], 
                        default='cifar10', help='Dataset to use')
+    parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
+    parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--imbalance_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
     parser.add_argument('--model', type=str, default='resnet18', help='Model name', 
                         choices=['resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 
