@@ -36,61 +36,97 @@ def main(args):
             "desc": f"{dataset} training with imbalance factor 50"
         },
         {
-            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg mean",
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg mean",
             "desc": f"{dataset} training with imbalance factor 50 and mean aggregator"
         },
         {
-            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg upgrad",
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg upgrad",
             "desc": f"{dataset} training with imbalance factor 50 and upgrad aggregator"
         },
         {
-            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg nupgrad",
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg nupgrad",
             "desc": f"{dataset} training with imbalance factor 50 and nupgrad aggregator"
+        },
+        {
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg pnupgrad",
+            "desc": f"{dataset} training with imbalance factor 50 and pnupgrad aggregator"
         },
         {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 50 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg pnupgrad",
             "desc": f"{dataset} training with imbalance factor 50 and pnupgrad aggregator"
-        },
+        }, # 100
         {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200",
             "desc": f"{dataset} training with imbalance factor 100"
+        },
+        {
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg mean",
+            "desc": f"{dataset} training with imbalance factor 100 and mean aggregator"
         },
         {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg mean",
             "desc": f"{dataset} training with imbalance factor 100 and mean aggregator"
         },
         {
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg upgrad",
+            "desc": f"{dataset} training with imbalance factor 100 and upgrad aggregator"
+        },
+        {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg upgrad",
             "desc": f"{dataset} training with imbalance factor 100 and upgrad aggregator"
+        },
+        {
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg nupgrad",
+            "desc": f"{dataset} training with imbalance factor 100 and nupgrad aggregator"
         },
         {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg nupgrad",
             "desc": f"{dataset} training with imbalance factor 100 and nupgrad aggregator"
         },
         {
-            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg pnupgrad",
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg pnupgrad",
             "desc": f"{dataset} training with imbalance factor 100 and pnupgrad aggregator"
         },
         {
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 100 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg pnupgrad",
+            "desc": f"{dataset} training with imbalance factor 100 and pnupgrad aggregator"
+        }, # 200
+        {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200",
             "desc": f"{dataset} training with imbalance factor 200"
+        },
+        {
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg mean",
+            "desc": f"{dataset} training with imbalance factor 200 and mean aggregator"
         },
         {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg mean",
             "desc": f"{dataset} training with imbalance factor 200 and mean aggregator"
         },
         {
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg upgrad",
+            "desc": f"{dataset} training with imbalance factor 200 and upgrad aggregator"
+        },
+        {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg upgrad",
             "desc": f"{dataset} training with imbalance factor 200 and upgrad aggregator"
+        },
+        {
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg nupgrad",
+            "desc": f"{dataset} training with imbalance factor 200 and nupgrad aggregator"
         },
         {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg nupgrad",
             "desc": f"{dataset} training with imbalance factor 200 and nupgrad aggregator"
         },
         {
+            "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.1 --optimizer sgd --epoch 200 --agg pnupgrad",
+            "desc": f"{dataset} training with imbalance factor 200 and pnupgrad aggregator"
+        },
+        {
             "cmd": f"python train.py --dataset {dataset} --imbalance_factor 200 --model resnet34 --batch_size 256 --pretrained --lr 0.001 --optimizer sgd --epoch 200 --agg pnupgrad",
             "desc": f"{dataset} training with imbalance factor 200 and pnupgrad aggregator"
-        }
+        },
     ]
     
     # Additional seed values to try

@@ -505,14 +505,18 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         cifar10_std = (0.2023, 0.1994, 0.2010)
         input_size = 32
 
-        transform_train = transforms.Compose([
+        transform_list = [
             transforms.RandomCrop(input_size, padding=4),
             transforms.RandomHorizontalFlip(),
-            CIFAR10Policy() if autoaug else None,  # add AutoAug
-            transforms.ToTensor(),
-            Cutout(n_holes=1, length=16) if cutout else None,
-            transforms.Normalize(cifar10_mean, cifar10_std),
-        ])
+        ]
+        if autoaug:
+            transform_list.append(CIFAR10Policy())
+        if cutout:
+            transform_list.append(Cutout(n_holes=1, length=16))
+        transform_list.append(transforms.ToTensor())
+        transform_list.append(transforms.Normalize(cifar10_mean, cifar10_std))
+
+        transform_train = transforms.Compose(transform_list)
         
         transform_test = transforms.Compose([
             transforms.ToTensor(),
@@ -566,14 +570,17 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         cifar100_std = (0.2675, 0.2565, 0.2761)
         input_size = 32
         
-        transform_train = transforms.Compose([
+        transform_list = [
             transforms.RandomCrop(input_size, padding=4),
             transforms.RandomHorizontalFlip(),
-            CIFAR10Policy() if autoaug else None,  # add AutoAug
-            transforms.ToTensor(),
-            Cutout(n_holes=1, length=16) if cutout else None,
-            transforms.Normalize(cifar100_mean, cifar100_std),
-        ])
+        ]
+        if autoaug:
+            transform_list.append(CIFAR10Policy())
+        if cutout:
+            transform_list.append(Cutout(n_holes=1, length=16))
+        transform_list.append(transforms.ToTensor())
+        transform_list.append(transforms.Normalize(cifar100_mean, cifar100_std))
+        transform_train = transforms.Compose(transform_list)
         
         transform_test = transforms.Compose([
             transforms.ToTensor(),

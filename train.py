@@ -415,7 +415,7 @@ def main(args):
     
     # Setup wandb - handle resuming
     wandb_kwargs = {
-        "project": "multi-objective-training",
+        "project": "multi-objective-long-tailed-learning-with-cwrm",
         "name": f"{args.dataset}_bs{args.batch_size}_lr{args.lr}_epochs{args.epochs}_pretrained_{args.aggregator}",
         "config": {
             "dataset": args.dataset,
