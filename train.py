@@ -422,6 +422,7 @@ def main(args):
             "imbalance_factor": args.imbalance_factor,
             "autoaug": args.autoaug,
             "cutout": args.cutout,
+            "model": args.model,
             "batch_size": args.batch_size,
             "epochs": args.epochs,
             "learning_rate": args.lr,

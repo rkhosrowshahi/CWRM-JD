@@ -12,7 +12,7 @@ from PIL import Image
 import numpy as np
 from .autoaug import CIFAR10Policy, Cutout
 from .lr_scheduler import WarmupMultiStepLR
-from ..models.resnet import resnet32
+from ..models.resnet import resnet20, resnet32, resnet56
 
 
 class BaseSnakeDataset(Dataset):
@@ -733,12 +733,16 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
     if type == 'resnet18':
         model = torchvision.models.resnet18(weights=init_weights)
         # model = torchvision.models.resnet18()
+    elif type == 'resnet20':
+        model = resnet20(weights=init_weights)
     elif type == 'resnet32':
         model = resnet32(weights=init_weights)
     elif type == 'resnet34':
         model = torchvision.models.resnet34(weights=init_weights)
     elif type == 'resnet50':
         model = torchvision.models.resnet50(weights=init_weights)
+    elif type == 'resnet56':
+        model = resnet56(weights=init_weights)
     elif type == 'resnet101':
         model = torchvision.models.resnet101(weights=init_weights)
     elif type == 'resnet152':
@@ -755,7 +759,7 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
     if input_size == 32:
         # Modify first conv layer for CIFAR (32x32) instead of ImageNet (224x224)
         # ResNet32 is already optimized for CIFAR, so no modification needed
-        if type != 'resnet32':
+        if type in ['resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 'resnext50_32x4d', 'resnext101_32x4d', 'resnext101_64x4d']:
             model.conv1 = nn.Conv2d(3, 64, kernel_size=3, stride=1, padding=1, bias=False)
             model.maxpool = nn.Identity()  # Remove maxpool for CIFAR
     elif input_size == 224:
