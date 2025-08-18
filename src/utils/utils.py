@@ -577,9 +577,9 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         ]
         if autoaug:
             transform_list.append(CIFAR10Policy())
+        transform_list.append(transforms.ToTensor())
         if cutout:
             transform_list.append(Cutout(n_holes=1, length=16))
-        transform_list.append(transforms.ToTensor())
         transform_list.append(transforms.Normalize(cifar100_mean, cifar100_std))
         transform_train = transforms.Compose(transform_list)
         
