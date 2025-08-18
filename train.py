@@ -349,8 +349,8 @@ def main(args):
                                                                                     autoaug=args.autoaug,
                                                                                     cutout=args.cutout)
     
-    train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=0, pin_memory=True, drop_last=True)
-    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=0, pin_memory=True, drop_last=True)
+    train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=0, pin_memory=False, drop_last=True)
+    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=0, pin_memory=False, drop_last=True)
     
     logger.info(f'Dataset: {args.dataset.upper()}')
     logger.info(f'Number of classes: {num_classes}')

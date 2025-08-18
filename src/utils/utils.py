@@ -754,8 +754,10 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
     
     if input_size == 32:
         # Modify first conv layer for CIFAR (32x32) instead of ImageNet (224x224)
-        model.conv1 = nn.Conv2d(3, 64, kernel_size=3, stride=1, padding=1, bias=False)
-        model.maxpool = nn.Identity()  # Remove maxpool for CIFAR
+        # ResNet32 is already optimized for CIFAR, so no modification needed
+        if type != 'resnet32':
+            model.conv1 = nn.Conv2d(3, 64, kernel_size=3, stride=1, padding=1, bias=False)
+            model.maxpool = nn.Identity()  # Remove maxpool for CIFAR
     elif input_size == 224:
         # Keep original configuration for larger images (like 224x224 for snake dataset)
         # The model already has the correct configuration for ImageNet-sized inputs
