@@ -12,6 +12,7 @@ from PIL import Image
 import numpy as np
 from .autoaug import CIFAR10Policy, Cutout
 from .lr_scheduler import WarmupMultiStepLR
+from ..models.resnet import resnet32
 
 
 class BaseSnakeDataset(Dataset):
@@ -511,9 +512,9 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         ]
         if autoaug:
             transform_list.append(CIFAR10Policy())
+        transform_list.append(transforms.ToTensor())
         if cutout:
             transform_list.append(Cutout(n_holes=1, length=16))
-        transform_list.append(transforms.ToTensor())
         transform_list.append(transforms.Normalize(cifar10_mean, cifar10_std))
 
         transform_train = transforms.Compose(transform_list)
@@ -732,6 +733,8 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
     if type == 'resnet18':
         model = torchvision.models.resnet18(weights=init_weights)
         # model = torchvision.models.resnet18()
+    elif type == 'resnet32':
+        model = resnet32(weights=init_weights)
     elif type == 'resnet34':
         model = torchvision.models.resnet34(weights=init_weights)
     elif type == 'resnet50':

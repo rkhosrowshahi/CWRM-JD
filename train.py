@@ -573,7 +573,7 @@ if __name__ == '__main__':
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--imbalance_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
     parser.add_argument('--model', type=str, default='resnet18', help='Model name', 
-                        choices=['resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 
+                        choices=['resnet18', 'resnet32', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 
                                  'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'])
     parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
     parser.add_argument('--aggregator', type=str, default=None, help='Aggregator name', 
