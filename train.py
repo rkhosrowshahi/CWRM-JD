@@ -570,8 +570,8 @@ if __name__ == '__main__':
     parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar10-lt', 'cifar100', 'cifar100-lt', 
                                                         'snake', 'snake12'], 
                        default='cifar10', help='Dataset to use')
-    parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
-    parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
+    parser.add_argument('--autoaug', default=True, action='store_true', help='Use AutoAug')
+    parser.add_argument('--cutout', default=True, action='store_true', help='Use Cutout')
     parser.add_argument('--imbalance_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
     parser.add_argument('--model', type=str, default='resnet18', help='Model name', 
                         choices=['resnet18', 'resnet32', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 
@@ -583,7 +583,7 @@ if __name__ == '__main__':
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
                         choices=['cosine', 'multistep', 'warmup_multistep'])
-    parser.add_argument('--milestones', type=str, default='120,180', help='Milestones for scheduler')
+    parser.add_argument('--milestones', type=str, default='160,180', help='Milestones for scheduler')
     parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
     parser.add_argument('--epochs', type=int, default=200, help='Number of epochs')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
