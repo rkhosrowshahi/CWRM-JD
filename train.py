@@ -380,7 +380,7 @@ def main(args):
         args.milestones = 'none'
 
     criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
-    if args.aggregator is None:
+    if args.aggregator is None or args.aggregator == 'none':
         aggregator = None
         args.aggregator = 'none'
     else:

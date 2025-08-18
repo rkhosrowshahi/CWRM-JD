@@ -40,7 +40,13 @@ def main(args):
     }
     
     # Define aggregators to test
-    aggregators = [None, 'upgrad', 'nupgrad', 'pnupgrad', 'mean']
+    aggregators = [
+                    None, 
+                   'upgrad', 
+                   'nupgrad', 
+                   'pnupgrad', 
+                   'mean'
+                   ]
     
     # Build base command
     base_cmd = (f"python train.py --dataset {config['dataset']} "
