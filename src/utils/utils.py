@@ -181,6 +181,8 @@ class BaseLongTailDataset(Dataset):
         
         # Create long-tailed indices
         self.indices = self._create_imbalanced_indices(targets, num_classes, imbalance_factor)
+
+        self.targets = targets[self.indices]
         
     def _create_imbalanced_indices(self, targets, num_classes, imbalance_factor):
         """
@@ -699,7 +701,7 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
     if scheduler_type == 'cosine':
         return optim.lr_scheduler.CosineAnnealingLR(optimizer, 
                                                      T_max=t_max, 
-                                                     eta_min=1e-5)
+                                                     eta_min=optimizer.param_groups[0]['lr'] * 1e-2)
     elif scheduler_type == 'multistep':
         return optim.lr_scheduler.MultiStepLR(optimizer, 
                                               milestones=milestones, 

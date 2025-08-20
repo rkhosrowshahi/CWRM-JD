@@ -61,8 +61,6 @@ class EffectNumSampler(torch.utils.data.sampler.Sampler):
             label = self._get_label(dataset, idx)
             label_to_count[label] += 1
 
-        
-
         beta = 0.9999
         effective_num = 1.0 - np.power(beta, label_to_count)
         per_cls_weights = (1.0 - beta) / np.array(effective_num)
@@ -70,6 +68,7 @@ class EffectNumSampler(torch.utils.data.sampler.Sampler):
         # weight for each sample
         weights = [per_cls_weights[self._get_label(dataset, idx)]
                    for idx in self.indices]
+        print(f'Weights: {weights}')
         
         self.per_cls_weights = per_cls_weights
         self.weights = torch.DoubleTensor(weights)
@@ -113,9 +112,18 @@ class CBEffectNumSampler(torch.utils.data.sampler.Sampler):
         effective_num = 1.0 - np.power(beta, label_to_count)
         per_cls_weights = (1.0 - beta) / np.array(effective_num)#这个就是文章里的ρ
 
+        # Normalize per_cls_weights to form a probability distribution (sum to 1.0)
+        per_cls_weights = per_cls_weights / per_cls_weights.sum()
+
         # weight for each sample
         weights = [per_cls_weights[self._get_label(dataset, idx)]
                    for idx in self.indices]
+        print(f'beta: {beta}')
+        print(f'delta: {delta}')
+        print(f'effective_num: {effective_num}')
+        print(f'label_to_count: {label_to_count}')
+        print(f'per_cls_weights: {per_cls_weights}')
+        print(f'sum of per_cls_weights: {sum(per_cls_weights)}')
         
         self.per_cls_weights = per_cls_weights
         self.weights = torch.DoubleTensor(weights)
@@ -127,8 +135,7 @@ class CBEffectNumSampler(torch.utils.data.sampler.Sampler):
         return iter(torch.multinomial(self.weights, self.num_samples, replacement=True).tolist())
 
     def __len__(self):
-        return self.num_samples    
-    
+        return self.num_samples 
 
 class RandomCycleIter:
 
@@ -190,5 +197,14 @@ class ClassAwareSampler(torch.utils.data.sampler.Sampler):
     def __len__ (self):
         return self.num_samples
     
-def get_sampler():
-    return ClassAwareSampler
+def get_sampler(sampler_name):
+    if sampler_name == 'ib':
+        return ClassAwareSampler
+    elif sampler_name == 'cb':
+        return BalancedDatasetSampler
+    elif sampler_name == 'en':
+        return EffectNumSampler
+    elif sampler_name == 'cben':
+        return CBEffectNumSampler
+    else:
+        return None

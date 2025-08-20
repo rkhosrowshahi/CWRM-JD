@@ -20,7 +20,8 @@ from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG
 from src.jd import NUPGrad, PNUPGrad
 from sklearn.metrics import balanced_accuracy_score, f1_score, top_k_accuracy_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
-from src.utils.utils import get_dataset, create_model, check_class_distribution, get_optimizer, get_scheduler
+from src.utils.utils import get_dataset, create_model, get_optimizer, get_scheduler, check_class_distribution
+from src.utils.sampler import get_sampler
 from torch.utils.data import DataLoader
 from collections import Counter
 
@@ -92,6 +93,11 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         if torch.isnan(targets).any() or torch.isinf(targets).any():
             raise ValueError("NaN or Inf in labels")
         
+        # print(f'Targets: {targets}')
+        # counter = Counter(targets.tolist())
+        # class_counts = [counter.get(i, 0) for i in range(num_classes)]
+        # print(f'Class counts: {class_counts}')
+        
         # Forward pass
         optimizer.zero_grad()
         outputs = model(inputs)
@@ -129,7 +135,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         if aggregator is None:      
             total_loss.backward() # torch default backward is faster than torchjd backward here only but no difference in results
         else:
-            # print(present_class_losses)
             try:
                 backward(present_class_losses, aggregator=aggregator) # torchjd backward for multi-losses
             except RuntimeError as e:
@@ -345,11 +350,16 @@ def main(args):
     logger.info(f'Loading {args.dataset.upper()} dataset...')
     train_dataset, test_dataset, num_classes, class_names, input_size = get_dataset(dataset_name=args.dataset, 
                                                                                     data_dir=args.data_dir, 
-                                                                                    imbalance_factor=args.imbalance_factor,
+                                                                                    imbalance_factor=args.imb_factor,
                                                                                     autoaug=args.autoaug,
                                                                                     cutout=args.cutout)
     
-    train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=0, pin_memory=False, drop_last=True)
+    if args.sampler == 'none' or args.sampler is None:
+        sampler = None
+    else:
+        sampler = get_sampler(args.sampler)(train_dataset)
+    
+    train_loader = DataLoader(train_dataset, sampler=sampler, batch_size=args.batch_size, shuffle=sampler is None, num_workers=0, pin_memory=False, drop_last=True)
     test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=0, pin_memory=False, drop_last=True)
     
     logger.info(f'Dataset: {args.dataset.upper()}')
@@ -380,48 +390,49 @@ def main(args):
         args.milestones = 'none'
 
     criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
-    if args.aggregator is None or args.aggregator == 'none':
+    if args.agg is None or args.agg == 'none':
         aggregator = None
-        args.aggregator = 'none'
+        args.agg = 'none'
     else:
-        if args.aggregator == 'mean':
+        if args.agg == 'mean':
             aggregator = Mean()
-        elif args.aggregator == 'upgrad':
+        elif args.agg == 'upgrad':
             aggregator = UPGrad()
-        elif args.aggregator == 'pcgrad':
+        elif args.agg == 'pcgrad':
             aggregator = PCGrad()
-        elif args.aggregator == 'amtl':
+        elif args.agg == 'amtl':
             aggregator = AlignedMTL()
-        elif args.aggregator == 'nashmtl':
+        elif args.agg == 'nashmtl':
             aggregator = NashMTL(n_tasks=num_classes, 
                                  max_norm=1.0, 
                                  update_weights_every=100, 
                                  optim_niter=100)
-        elif args.aggregator == 'imtlg':
+        elif args.agg == 'imtlg':
             aggregator = IMTLG()
-        elif args.aggregator == 'mgda':
+        elif args.agg == 'mgda':
             aggregator = MGDA()
-        elif args.aggregator == 'cagrad':
+        elif args.agg == 'cagrad':
             aggregator = CAGrad(c=0.5)
-        elif args.aggregator == 'dualproj':
+        elif args.agg == 'dualproj':
             aggregator = DualProj()
-        elif args.aggregator == 'nupgrad':
+        elif args.agg == 'nupgrad':
             aggregator = NUPGrad()
-        elif args.aggregator == 'pnupgrad':
+        elif args.agg == 'pnupgrad':
             aggregator = PNUPGrad(prob=0.5)
         else:
-            raise ValueError(f'Unsupported aggregator: {args.aggregator}')
-    print(f'Using aggregator: {args.aggregator}', aggregator)
+            raise ValueError(f'Unsupported aggregator: {args.agg}')
+    print(f'Using aggregator: {args.agg}', aggregator)
     
     # Setup wandb - handle resuming
     wandb_kwargs = {
         "project": "multi-objective-long-tailed-learning-with-cwrm",
-        "name": f"{args.dataset}_bs{args.batch_size}_lr{args.lr}_epochs{args.epochs}_pretrained_{args.aggregator}",
+        "name": f"{args.dataset}_bs{args.batch_size}_lr{args.lr}_epochs{args.epochs}_pretrained_{args.agg}",
         "config": {
             "dataset": args.dataset,
-            "imbalance_factor": args.imbalance_factor,
+            "imbalance_factor": args.imb_factor,
             "autoaug": args.autoaug,
             "cutout": args.cutout,
+            "sampler": args.sampler,
             "model": args.model,
             "batch_size": args.batch_size,
             "epochs": args.epochs,
@@ -432,9 +443,9 @@ def main(args):
             "momentum": args.momentum,
             "num_classes": num_classes,
             "seed": args.seed,
-            "aggregator": args.aggregator,
+            "aggregator": args.agg,
         },
-        "tags": [tag for tag in [args.dataset, args.model, args.aggregator] if tag is not None]
+        "tags": [tag for tag in [args.dataset, args.model, args.agg, args.sampler] if tag is not None]
     }
     
     # If resuming and we have a wandb run ID, use it
@@ -487,7 +498,7 @@ def main(args):
         )
         
         # Update scheduler
-        if args.scheduler == 'cosine' and epoch < int(args.epochs * 0.8):
+        if args.scheduler == 'cosine' and epoch <= int(args.epochs * 0.8):
             scheduler.step()
         else:
             scheduler.step()
@@ -548,13 +559,13 @@ def main(args):
         # Save latest checkpoint
         torch.save(checkpoint, 
                    os.path.join(args.save_dir, 
-                                f'{args.model}_{args.dataset}_{args.aggregator}_seed{args.seed}_last_checkpoint.pth'))
+                                f'{args.model}_{args.dataset}_{args.agg}_seed{args.seed}_last_checkpoint.pth'))
         
         # Save best checkpoint
         if is_best:
             torch.save(checkpoint, 
                        os.path.join(args.save_dir, 
-                                    f'{args.model}_{args.dataset}_{args.aggregator}_seed{args.seed}_best_checkpoint.pth'))
+                                    f'{args.model}_{args.dataset}_{args.agg}_seed{args.seed}_best_checkpoint.pth'))
             logger.info(f'New best accuracy: {best_acc:.2f}%')
     
     # Training finished
@@ -570,15 +581,17 @@ if __name__ == '__main__':
     parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar10-lt', 'cifar100', 'cifar100-lt', 
                                                         'snake', 'snake12'], 
                        default='cifar10', help='Dataset to use')
-    parser.add_argument('--autoaug', default=True, action='store_true', help='Use AutoAug')
-    parser.add_argument('--cutout', default=True, action='store_true', help='Use Cutout')
-    parser.add_argument('--imbalance_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
+    parser.add_argument('--sampler', type=str, default=None, help='Sampler name', 
+                        choices=['none', 'ib', 'cb', 'en', 'cben'])
+    parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
+    parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
+    parser.add_argument('--imb_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
     parser.add_argument('--model', type=str, default='resnet18', help='Model name', 
                         choices=['resnet18', 'resnet32', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 
                                  'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'])
     parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
-    parser.add_argument('--aggregator', type=str, default=None, help='Aggregator name', 
-                        choices=['mean', 'upgrad', 'pcgrad', 'amtl', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
+    parser.add_argument('--agg', type=str, default=None, help='Aggregator name', 
+                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
     parser.add_argument('--optimizer', type=str, default='sgd', help='Optimizer name', 
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 

@@ -31,35 +31,32 @@ def main(args):
     # Configuration
     config = {
         'dataset': args.dataset,
-        'imbalance_factor': args.imbalance_factor,
+        'imb_factor': args.imb_factor,
         'model': 'resnet32',
         'batch_size': 256,
         'optimizer': 'sgd',
-        'lr': 0.1,
-        'epochs': 200
+        'lr': args.lr,
+        'epochs': 200,
+        'milestones': args.milestones
     }
     
     # Define aggregators to test
-    aggregators = [
-                    None, 
-                   'upgrad', 
-                   'nupgrad', 
-                   'pnupgrad', 
-                   'mean'
-                   ]
+    aggregators = args.aggs.split(',')
+
+    sampler = args.sampler
     
     # Build base command
     base_cmd = (f"python train.py --dataset {config['dataset']} "
-                f"--imbalance_factor {config['imbalance_factor']} "
+                f"--imb_factor {config['imb_factor']} "
                 f"--model {config['model']} --batch_size {config['batch_size']} "
                 f"--pretrained --lr {config['lr']} --optimizer {config['optimizer']} "
-                f"--epochs {config['epochs']}")
+                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']}")
     
     # Create commands for each aggregator
     commands = []
     for agg in aggregators:
         cmd = base_cmd
-        desc = f"{config['dataset']} training with imbalance factor {config['imbalance_factor']}"
+        desc = f"{config['dataset']} training with imbalance factor {config['imb_factor']}"
         
         if agg:
             cmd += f" --agg {agg}"
@@ -92,7 +89,12 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description='Run training scripts')
     parser.add_argument('--dataset', type=str, default='cifar100-lt', help='Dataset to use')
-    parser.add_argument('--imbalance_factor', type=int, default=50, help='Imbalance factor')
+    parser.add_argument('--imb_factor', type=int, default=50, help='Imbalance factor')
+    parser.add_argument('--sampler', type=str, default=None, help='Sampler name', 
+                        choices=['none', 'ib', 'cb', 'en', 'cben'])
+    parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", help='The list of aggregator names, separated by commas')
+    parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
+    parser.add_argument('--milestones', type=str, default="160,180", help='Milestones for learning rate scheduler')
     args = parser.parse_args()
 
     try:
