@@ -711,8 +711,10 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
                                  milestones=milestones, 
                                  gamma=0.1, 
                                  warmup_epochs=5)
+    elif scheduler_type == 'none':
+        return None
     else:
-        raise ValueError(f'Unsupported scheduler: {scheduler_type}, only warmup is supported')
+        raise ValueError(f'Unsupported scheduler: {scheduler_type}, only none, cosine, multistep, warmup_multistep are supported')
     
 
 def get_optimizer(optimizer_type: str, model: nn.Module, lr: float, momentum: float, weight_decay: float):
