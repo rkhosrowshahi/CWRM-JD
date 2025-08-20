@@ -712,7 +712,7 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
                                  gamma=0.1, 
                                  warmup_epochs=5)
     elif scheduler_type == 'none':
-        return optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lambda epoch: optimizer.param_groups[0]['lr'])
+        return optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lambda epoch: 1.0)
     else:
         raise ValueError(f'Unsupported scheduler: {scheduler_type}, only none, cosine, multistep, warmup_multistep are supported')
     
