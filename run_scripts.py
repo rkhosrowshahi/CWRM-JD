@@ -39,7 +39,8 @@ def main(args):
         'epochs': 200,
         'milestones': args.milestones,
         'autoaug': args.autoaug,
-        'cutout': args.cutout
+        'cutout': args.cutout,
+        'scheduler': args.scheduler
     }
     
     # Define aggregators to test
@@ -52,7 +53,7 @@ def main(args):
                 f"--imb_factor {config['imb_factor']} "
                 f"--model {config['model']} --batch_size {config['batch_size']} "
                 f"--pretrained --lr {config['lr']} --optimizer {config['optimizer']} "
-                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']}")
+                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --scheduler {config['scheduler']}")
     if config['autoaug']:
         base_cmd += " --autoaug"
     if config['cutout']:
@@ -103,6 +104,8 @@ if __name__ == "__main__":
     parser.add_argument('--milestones', type=str, default="160,180", help='Milestones for learning rate scheduler')
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
+    parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
+                        choices=['none', 'cosine', 'multistep', 'warmup_multistep'])
     args = parser.parse_args()
 
     try:

@@ -500,6 +500,8 @@ def main(args):
         # Update scheduler
         if args.scheduler == 'cosine' and epoch <= int(args.epochs * 0.8):
             scheduler.step()
+        elif args.scheduler == 'none':
+            pass
         else:
             scheduler.step()
         
@@ -595,7 +597,7 @@ if __name__ == '__main__':
     parser.add_argument('--optimizer', type=str, default='sgd', help='Optimizer name', 
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
-                        choices=['cosine', 'multistep', 'warmup_multistep'])
+                        choices=['none', 'cosine', 'multistep', 'warmup_multistep'])
     parser.add_argument('--milestones', type=str, default='160,180', help='Milestones for scheduler')
     parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
     parser.add_argument('--epochs', type=int, default=200, help='Number of epochs')
