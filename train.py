@@ -500,8 +500,6 @@ def main(args):
         # Update scheduler
         if args.scheduler == 'cosine' and epoch <= int(args.epochs * 0.8):
             scheduler.step()
-        elif args.scheduler == 'none':
-            pass
         else:
             scheduler.step()
         
