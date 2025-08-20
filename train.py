@@ -581,7 +581,7 @@ if __name__ == '__main__':
     parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar10-lt', 'cifar100', 'cifar100-lt', 
                                                         'snake', 'snake12'], 
                        default='cifar10', help='Dataset to use')
-    parser.add_argument('--sampler', type=str, default=None, help='Sampler name', 
+    parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
                         choices=['none', 'ib', 'cb', 'en', 'cben'])
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
