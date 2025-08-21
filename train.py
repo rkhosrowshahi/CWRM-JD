@@ -182,15 +182,15 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             # Log to wandb every 100 batches - calculate proper global step accounting for resumed training
             global_step = (epoch - 1) * num_batches + batch_idx
             log_dict = {
-                'train/batch_loss_total': current_loss,
-                'train/batch_accuracy': current_acc,
-                'train/batch_f1': current_f1,
+                'Train/batch_loss_total': current_loss,
+                'Train/batch_accuracy': current_acc,
+                'Train/batch_f1': current_f1,
                 'global_step': global_step
             }
             
             # Add individual losses
             for i, loss in enumerate(losses):
-                log_dict[f'train/batch_loss_{i+1}'] = loss.item()
+                log_dict[f'Train/batch_loss_{i+1}'] = loss.item()
             
             wandb.log(log_dict)
     
@@ -530,9 +530,9 @@ def main(args):
         # Log per-class losses
         # for i in range(num_classes):
         for i, l in enumerate(train_losses):
-            log_dict[f'train/loss_{i}'] = l
+            log_dict[f'Train/loss_{i}'] = l
         for i, l in enumerate(test_losses):
-            log_dict[f'test/loss_{i}'] = l
+            log_dict[f'Test/loss_{i}'] = l
         
         wandb.log(log_dict)
         
