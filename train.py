@@ -377,8 +377,8 @@ def main(args):
     logger.info(f'Few classes (<20 samples): {len(few_classes)} classes - {few_classes}')
     
     # Create model
-    logger.info(f'Creating {args.model} model...')
-    model = create_model(args.model, num_classes, input_size, args.pretrained).to(device)
+    logger.info(f'Creating {args.arch} model...')
+    model = create_model(args.arch, num_classes, input_size, args.pretrained).to(device)
 
     objective = nn.CrossEntropyLoss(reduction='none')
         
@@ -425,15 +425,15 @@ def main(args):
     
     # Setup wandb - handle resuming
     wandb_kwargs = {
-        "project": "multi-objective-long-tailed-learning-with-cwrm",
-        "name": f"{args.dataset}_bs{args.batch_size}_lr{args.lr}_epochs{args.epochs}_pretrained_{args.agg}",
+        "project": "mo-ltl-with-cwrm",
+        "name": f"{args.dataset}_{args.arch}_{args.agg}",
         "config": {
             "dataset": args.dataset,
             "imbalance_factor": str(args.imb_factor),
             "autoaug": args.autoaug,
             "cutout": args.cutout,
             "sampler": args.sampler,
-            "model": args.model,
+            "arch": args.arch,
             "batch_size": str(args.batch_size),
             "epochs": str(args.epochs),
             "learning_rate": str(args.lr),
@@ -445,7 +445,7 @@ def main(args):
             "seed": str(args.seed),
             "aggregator": args.agg,
         },
-        "tags": [tag for tag in [args.dataset, args.model, args.agg, args.sampler] if tag is not None]
+        "tags": [tag for tag in [args.dataset, args.arch, args.agg, args.sampler] if tag is not None]
     }
     
     # If resuming and we have a wandb run ID, use it
@@ -559,13 +559,13 @@ def main(args):
         # Save latest checkpoint
         torch.save(checkpoint, 
                    os.path.join(args.save_dir, 
-                                f'{args.model}_{args.dataset}_{args.agg}_seed{args.seed}_last_checkpoint.pth'))
+                                f'{args.arch}_{args.dataset}_{args.agg}_seed{args.seed}_last_checkpoint.pth'))
         
         # Save best checkpoint
         if is_best:
             torch.save(checkpoint, 
                        os.path.join(args.save_dir, 
-                                    f'{args.model}_{args.dataset}_{args.agg}_seed{args.seed}_best_checkpoint.pth'))
+                                    f'{args.arch}_{args.dataset}_{args.agg}_seed{args.seed}_best_checkpoint.pth'))
             logger.info(f'New best accuracy: {best_acc:.2f}%')
     
     # Training finished
@@ -586,7 +586,7 @@ if __name__ == '__main__':
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--imb_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
-    parser.add_argument('--model', type=str, default='resnet18', help='Model name', 
+    parser.add_argument('--arch', type=str, default='resnet18', help='Model name', 
                         choices=['resnet18', 'resnet32', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 
                                  'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'])
     parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
