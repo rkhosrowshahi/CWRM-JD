@@ -32,7 +32,7 @@ def main(args):
     config = {
         'dataset': args.dataset,
         'imb_factor': args.imb_factor,
-        'model': 'resnet32',
+        'arch': 'resnet32',
         'batch_size': 256,
         'optimizer': 'sgd',
         'lr': args.lr,
@@ -51,7 +51,7 @@ def main(args):
     # Build base command
     base_cmd = (f"python train.py --dataset {config['dataset']} "
                 f"--imb_factor {config['imb_factor']} "
-                f"--model {config['model']} --batch_size {config['batch_size']} "
+                f"--arch {config['arch']} --batch_size {config['batch_size']} "
                 f"--pretrained --lr {config['lr']} --optimizer {config['optimizer']} "
                 f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --scheduler {config['scheduler']}")
     if config['autoaug']:
