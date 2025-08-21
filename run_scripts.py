@@ -77,7 +77,9 @@ def main(args):
     print("Starting sequential execution of training commands...")
     print(f"Total commands to run: {len(commands) * len(SEEDS)}")
     
-    for seed in SEEDS:
+    for seed_idx in range(args.start_idx, len(SEEDS)): # start_idx is the index of the seed to start with 
+        seed = SEEDS[seed_idx]
+
         print(f"\n🌱 Starting experiments with seed {seed}")
         print("-" * 50)
         
@@ -99,13 +101,15 @@ if __name__ == "__main__":
     parser.add_argument('--imb_factor', type=int, default=50, help='Imbalance factor')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
                         choices=['none', 'ib', 'cb', 'en', 'cben'])
-    parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", help='The list of aggregator names, separated by commas')
+    parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", 
+                        help='The list of aggregator names, separated by commas')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
     parser.add_argument('--milestones', type=str, default="160,180", help='Milestones for learning rate scheduler')
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
                         choices=['none', 'cosine', 'multistep', 'warmup_multistep'])
+    parser.add_argument('--start_idx', type=int, default=0, help='Start seed index for random number generator')
     args = parser.parse_args()
 
     try:
