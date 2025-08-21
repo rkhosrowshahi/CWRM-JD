@@ -469,7 +469,6 @@ def main(args):
             optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
             scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
             start_epoch = checkpoint['epoch'] + 1
-            best_acc = checkpoint['best_acc']
             
             # If no wandb_run_id was provided as argument, try to get it from checkpoint
             if not args.wandb_run_id and 'wandb_run_id' in checkpoint:
@@ -477,7 +476,7 @@ def main(args):
                 logger.info(f'Found stored WandB run ID in checkpoint: {stored_run_id}')
                 logger.info('To resume the WandB run, restart with: --wandb_run_id {}'.format(stored_run_id))
             
-            logger.info(f'Resumed from epoch {start_epoch}, best accuracy: {best_acc:.2f}%')
+            logger.info(f'Resumed from epoch {start_epoch}')
         else:
             logger.error(f'No checkpoint found at {args.resume}')
     
@@ -513,17 +512,17 @@ def main(args):
         
         # Wandb logging
         log_dict = {
-            'epoch': epoch,
-            'train/total_loss': np.mean(train_losses),
-            'train/accuracy': train_acc,
-            'test/total_loss': np.mean(test_losses),
-            'test/accuracy': test_acc,
-            'test/many_accuracy': many_acc,
-            'test/medium_accuracy': medium_acc,
-            'test/few_accuracy': few_acc,
-            'test/balanced_accuracy': test_balanced_acc,
-            'test/f1': test_f1,
-            'learning_rate': scheduler.get_last_lr()[0],
+            'Epoch': epoch,
+            'Train/total_loss': np.mean(train_losses),
+            'Train/accuracy': train_acc,
+            'Test/total_loss': np.mean(test_losses),
+            'Test/accuracy': test_acc,
+            'Test/many_accuracy': many_acc,
+            'Test/medium_accuracy': medium_acc,
+            'Test/few_accuracy': few_acc,
+            'Test/balanced_accuracy': test_balanced_acc,
+            'Test/f1': test_f1,
+            'lr': scheduler.get_last_lr()[0],
         }
         
         # Log per-class losses
@@ -545,15 +544,7 @@ def main(args):
             'model_state_dict': model.state_dict(),
             'optimizer_state_dict': optimizer.state_dict(),
             'scheduler_state_dict': scheduler.state_dict(),
-            'best_acc': best_acc,
-            'train_losses': train_losses,
-            'test_losses': test_losses,
-            'test_balanced_acc': test_balanced_acc,
-            'test_f1': test_f1,
             'wandb_run_id': wandb_run_id,
-            'test_many_accuracy': many_acc,
-            'test_medium_accuracy': medium_acc,
-            'test_few_accuracy': few_acc,
         }
         
         # Save latest checkpoint
@@ -572,6 +563,21 @@ def main(args):
     total_time = time.time() - start_time
     logger.info(f'\nTraining completed in {total_time/3600:.2f} hours')
     logger.info(f'Best test accuracy: {best_acc:.2f}%')
+
+    final_log = {
+        'Epoch': epoch,
+        'Final/test_accuracy': test_acc,
+        'Final/test_balanced_accuracy': test_balanced_acc,
+        'Final/test_f1': test_f1,
+        'Final/test_many_accuracy': many_acc,
+        'Final/test_medium_accuracy': medium_acc,
+        'Final/test_few_accuracy': few_acc,
+        'Final/test_loss': np.mean(test_losses),
+        'Final/train_accuracy': train_acc,
+        'Final/train_loss': np.mean(train_losses)
+    }
+
+    wandb.log(final_log)
     
     wandb.finish()
 
