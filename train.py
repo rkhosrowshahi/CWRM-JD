@@ -7,6 +7,7 @@ optimization where each objective is the intra-class cross-entropy loss.
 """
 
 import argparse
+from datetime import datetime
 import os
 import random
 import time
@@ -424,9 +425,10 @@ def main(args):
     print(f'Using aggregator: {args.agg}', aggregator)
     
     # Setup wandb - handle resuming
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     wandb_kwargs = {
         "project": "mo-ltl-with-cwrm",
-        "name": f"{args.dataset}_{args.arch}_{args.agg}",
+        "name": f"{args.dataset}_{args.arch}_{args.agg}_{timestamp}",
         "config": {
             "dataset": args.dataset,
             "imbalance_factor": str(args.imb_factor),
