@@ -701,13 +701,13 @@ def check_class_distribution(targets: torch.Tensor, num_classes: int) -> bool:
 def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milestones: list, epochs: int):
     if scheduler_type == 'cosine':
         return optim.lr_scheduler.CosineAnnealingLR(optimizer, 
-                                                     T_max=int(epochs * 0.5), 
-                                                     eta_min=optimizer.param_groups[0]['lr'] * 1e-4)
+                                                     T_max=int(epochs), 
+                                                     eta_min=optimizer.param_groups[0]['lr'] * 1e-5)
     elif scheduler_type == 'cosine_warmup':
         return optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer, 
                                                               T_0=int(epochs * 0.25), 
-                                                              T_mult=2,
-                                                              eta_min=optimizer.param_groups[0]['lr'] * 1e-4)
+                                                              T_mult=1,
+                                                              eta_min=optimizer.param_groups[0]['lr'] * 1e-5)
     elif scheduler_type == 'multistep':
         return optim.lr_scheduler.MultiStepLR(optimizer, 
                                               milestones=milestones, 
