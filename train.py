@@ -354,7 +354,7 @@ def main(args):
     # Setup optimizer and scheduler
     optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, momentum=args.momentum, weight_decay=args.weight_decay)
     
-    scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=list(map(int, args.milestones.split(','))), t_max=int(args.epochs))
+    scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=list(map(int, args.milestones.split(','))), epochs=int(args.epochs))
     if args.scheduler == 'cosine':
         args.milestones = 'none'
 
@@ -596,12 +596,12 @@ if __name__ == '__main__':
     parser.add_argument('--optimizer', type=str, default='sgd', help='Optimizer name', 
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
-                        choices=['none', 'cosine', 'multistep', 'warmup_multistep'])
+                        choices=['none', 'cosine', 'cosine_warmup', 'multistep', 'warmup_multistep'])
     parser.add_argument('--milestones', type=str, default='160,180', help='Milestones for scheduler')
     parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
     parser.add_argument('--epochs', type=int, default=200, help='Number of epochs')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
-    parser.add_argument('--weight_decay', type=float, default=5e-4, help='Weight decay')
+    parser.add_argument('--weight_decay', type=float, default=1e-4, help='Weight decay')
     parser.add_argument('--momentum', type=float, default=0.9, help='Momentum')
     parser.add_argument('--data_dir', type=str, default='./data', help='Data directory')
     parser.add_argument('--save_dir', type=str, default='./checkpoints', help='Save directory')

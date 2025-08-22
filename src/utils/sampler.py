@@ -112,9 +112,6 @@ class CBEffectNumSampler(torch.utils.data.sampler.Sampler):
         effective_num = 1.0 - np.power(beta, label_to_count)
         per_cls_weights = (1.0 - beta) / np.array(effective_num)#这个就是文章里的ρ
 
-        # Normalize per_cls_weights to form a probability distribution (sum to 1.0)
-        per_cls_weights = per_cls_weights / per_cls_weights.sum()
-
         # weight for each sample
         weights = [per_cls_weights[self._get_label(dataset, idx)]
                    for idx in self.indices]
