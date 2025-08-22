@@ -466,14 +466,6 @@ def main(args):
             model, test_loader, criterion, aggregator, device, num_classes, many_classes, medium_classes, few_classes
         )
         
-        # Update scheduler
-        if args.scheduler == 'cosine' and epoch <= int(args.epochs * 0.8):
-            scheduler.step()
-        elif args.scheduler != 'cosine':
-            scheduler.step()
-        else:
-            pass
-        
         # Log results
         logger.info(f'Train Loss: {np.mean(train_losses):.4f}, Train Acc: {train_acc:.2f}%')
         logger.info(f'Test Loss: {np.mean(test_losses):.4f}, Test Acc: {test_acc:.2f}%, Test Balanced Acc: {test_balanced_acc:.2f}%, Test F1: {test_f1:.2f}%')
@@ -545,6 +537,14 @@ def main(args):
                        os.path.join(args.save_dir, 
                                     f'{args.arch}_{args.dataset}_{args.agg}_seed{args.seed}_best_checkpoint.pth'))
             logger.info(f'New best accuracy: {best_acc:.2f}%')
+
+        # Update scheduler
+        if args.scheduler == 'cosine' and epoch <= int(args.epochs * 0.8):
+            scheduler.step()
+        elif args.scheduler != 'cosine':
+            scheduler.step()
+        else:
+            pass
     
     # Training finished
     total_time = time.time() - start_time
