@@ -7,3 +7,7 @@ logs/
 wandb/
 *.ipynb
 test_cifar_lt.py
+activate.ps1
+./scripts.bat
+scripts_unix.sh
+.vscode/

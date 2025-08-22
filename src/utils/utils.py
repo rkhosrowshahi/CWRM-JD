@@ -1,3 +1,4 @@
+from collections import Counter
 import os
 import torch
 import torch.nn as nn
@@ -777,3 +778,164 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
     model.fc = nn.Linear(model.fc.in_features, num_classes)
     
     return model
+
+from pymoo.indicators.hv import Hypervolume
+
+
+def calculate_loss_hypervolume(losses_array, ref_point_scale=1.1):
+    """
+    Calculate hypervolume metric for multi-objective losses.
+    
+    Args:
+        losses_array: numpy array of shape (n_objectives,) containing per-class losses
+        ref_point_scale: factor to scale the reference point above max losses
+        
+    Returns:
+        hypervolume value as float, or None if pymoo is not available
+    """
+    try:
+        # Convert to numpy array if it's a torch tensor
+        if torch.is_tensor(losses_array):
+            losses_array = losses_array.detach().cpu().numpy()
+        
+        # Ensure it's a numpy array
+        losses_array = np.array(losses_array, dtype=np.float64)
+        
+        # Handle empty or invalid arrays
+        if losses_array.size == 0:
+            print("Warning: Empty losses array provided to hypervolume calculation")
+            return None
+        
+        # Handle NaN or infinite values
+        if not np.isfinite(losses_array).all():
+            print("Warning: Non-finite values in losses array")
+            return None
+        
+        # Reshape to (1, n_objectives) for pymoo - it expects a 2D array
+        if losses_array.ndim == 1:
+            losses_array = losses_array.reshape(1, -1)
+        
+        # Need at least 2 objectives for meaningful hypervolume calculation
+        if losses_array.shape[1] < 2:
+            print("Warning: Need at least 2 objectives for hypervolume calculation")
+            return None
+        
+        # Create reference point - should be worse than any observed loss
+        # For minimization, reference point should be higher than max losses
+        ref_point = np.max(losses_array) * ref_point_scale
+        ref_point_array = np.full((losses_array.shape[1],), ref_point, dtype=np.float64)
+        
+        # Calculate hypervolume using pymoo
+        indicator = Hypervolume(ref_point=ref_point_array)
+        hv = indicator(losses_array)
+        
+        # Return the hypervolume value (should be a scalar)
+        return hv
+            
+    except Exception as e:
+        print(f"Warning: Failed to compute hypervolume: {e}")
+        return None
+    
+def calculate_accuracy_hypervolume(accuracies, ref_point=1.1):
+    """
+    Calculate hypervolume metric for multi-objective accuracies.
+    
+    Args:
+        accuracies: numpy array of shape (n_objectives,) containing per-class accuracies
+        ref_point: reference point for the hypervolume calculation
+
+    Returns:
+        hypervolume value as float, or None if pymoo is not available
+    """
+    try:
+        # Convert to numpy array if it's a torch tensor
+        if torch.is_tensor(accuracies):
+            accuracies = accuracies.detach().cpu().numpy()
+        
+        # Ensure it's a numpy array
+        accuracies = np.array(accuracies, dtype=np.float64)
+        
+        # Handle empty or invalid arrays
+        if accuracies.size == 0:
+            print("Warning: Empty accuracies array provided to hypervolume calculation")
+            return None
+        
+        # Handle NaN or infinite values
+        if not np.isfinite(accuracies).all():
+            print("Warning: Non-finite values in accuracies array")
+            return None
+        
+        # Reshape to (1, n_objectives) for pymoo - it expects a 2D array
+        if accuracies.ndim == 1:
+            accuracies = accuracies.reshape(1, -1)
+        
+        # Need at least 2 objectives for meaningful hypervolume calculation
+        if accuracies.shape[1] < 2:
+            print("Warning: Need at least 2 objectives for hypervolume calculation")
+            return None
+        
+        # Convert accuracies to errors for minimization
+        errors = 1 - accuracies
+        
+        # Create reference point array with correct dimensions
+        # Use the number of columns (n_objectives), not rows
+        ref_point_array = np.full((accuracies.shape[1],), ref_point, dtype=np.float64)
+        
+        indicator = Hypervolume(ref_point=ref_point_array)
+        hv = indicator(errors)
+
+        return hv
+    
+    except Exception as e:
+        print(f"Warning: Failed to compute hypervolume: {e}")
+        return None
+        
+
+def get_class_sample_counts(dataset, num_classes):
+    """Get the number of samples per class in the dataset."""
+    # For long-tail datasets, try to get the stored samples_per_class
+    if hasattr(dataset, '_create_imbalanced_indices'):
+        # This is a long-tail dataset, we need to count actual samples
+        class_counts = [0] * num_classes
+        if hasattr(dataset, 'indices'):
+            # Count classes from the selected indices
+            for idx in dataset.indices:
+                _, label = dataset.base_dataset[idx]
+                class_counts[label] += 1
+        else:
+            # Fallback: iterate through the dataset
+            for _, label in dataset:
+                class_counts[label] += 1
+        return class_counts
+    else:
+        # For regular datasets
+        if hasattr(dataset, 'targets'):
+            targets = dataset.targets
+        elif hasattr(dataset, 'labels'):
+            targets = dataset.labels
+        else:
+            # Fallback: iterate through dataset
+            targets = []
+            for _, label in dataset:
+                targets.append(label)
+        
+        # Count occurrences of each class
+        counter = Counter(targets)
+        class_counts = [counter.get(i, 0) for i in range(num_classes)]
+        return class_counts
+
+def categorize_classes_by_sample_count(class_counts):
+    """Categorize classes into Many (>100), Medium (20-100), Few (<20) based on sample counts."""
+    many_classes = []
+    medium_classes = []
+    few_classes = []
+    
+    for class_id, count in enumerate(class_counts):
+        if count > 100:
+            many_classes.append(class_id)
+        elif count >= 20:
+            medium_classes.append(class_id)
+        else:
+            few_classes.append(class_id)
+    
+    return many_classes, medium_classes, few_classes

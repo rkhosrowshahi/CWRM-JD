@@ -19,61 +19,12 @@ import logging
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
 from src.jd import NUPGrad, PNUPGrad
-from sklearn.metrics import balanced_accuracy_score, f1_score, top_k_accuracy_score
+from sklearn.metrics import balanced_accuracy_score, f1_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
-from src.utils.utils import get_dataset, create_model, get_optimizer, get_scheduler, check_class_distribution
+from src.utils.utils import *
 from src.utils.sampler import get_sampler
 from torch.utils.data import DataLoader
-from collections import Counter
 
-def get_class_sample_counts(dataset, num_classes):
-    """Get the number of samples per class in the dataset."""
-    # For long-tail datasets, try to get the stored samples_per_class
-    if hasattr(dataset, '_create_imbalanced_indices'):
-        # This is a long-tail dataset, we need to count actual samples
-        class_counts = [0] * num_classes
-        if hasattr(dataset, 'indices'):
-            # Count classes from the selected indices
-            for idx in dataset.indices:
-                _, label = dataset.base_dataset[idx]
-                class_counts[label] += 1
-        else:
-            # Fallback: iterate through the dataset
-            for _, label in dataset:
-                class_counts[label] += 1
-        return class_counts
-    else:
-        # For regular datasets
-        if hasattr(dataset, 'targets'):
-            targets = dataset.targets
-        elif hasattr(dataset, 'labels'):
-            targets = dataset.labels
-        else:
-            # Fallback: iterate through dataset
-            targets = []
-            for _, label in dataset:
-                targets.append(label)
-        
-        # Count occurrences of each class
-        counter = Counter(targets)
-        class_counts = [counter.get(i, 0) for i in range(num_classes)]
-        return class_counts
-
-def categorize_classes_by_sample_count(class_counts):
-    """Categorize classes into Many (>100), Medium (20-100), Few (<20) based on sample counts."""
-    many_classes = []
-    medium_classes = []
-    few_classes = []
-    
-    for class_id, count in enumerate(class_counts):
-        if count > 100:
-            many_classes.append(class_id)
-        elif count >= 20:
-            medium_classes.append(class_id)
-        else:
-            few_classes.append(class_id)
-    
-    return many_classes, medium_classes, few_classes
 
 def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch=1):
     """Train for one epoch."""
@@ -83,6 +34,10 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
     running_accuracy = 0.0
     total_samples = 0
     num_batches = len(train_loader)
+    
+    # Track per-class correct predictions and totals for per-class accuracy calculation
+    class_correct = torch.zeros(num_classes, device=device)
+    class_total = torch.zeros(num_classes, device=device)
     for batch_idx, (inputs, targets) in enumerate(train_loader):
         # if check_class_distribution(targets, num_classes) is False:
         #     print(f'Class distribution is not balanced, skipping batch {batch_idx} of epoch {epoch}')
@@ -167,6 +122,13 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         running_accuracy += correct
         total_samples += targets.size(0)
         
+        # Update per-class accuracy tracking
+        for i in range(targets.size(0)):
+            label = targets[i]
+            class_total[label] += 1
+            if predicted[i] == label:
+                class_correct[label] += 1
+        
         # Log every 100 batches
         if batch_idx % (num_batches // 10) == 0:
             current_loss = total_loss.item()
@@ -199,7 +161,10 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
     
     epoch_accuracy = 100.0 * running_accuracy / total_samples
     
-    return running_losses, epoch_accuracy
+    train_per_class_accuracies = class_correct / class_total
+    train_per_class_accuracies = train_per_class_accuracies.cpu().numpy()
+    
+    return running_losses, epoch_accuracy, train_per_class_accuracies
 
 
 def evaluate(model, test_loader, criterion, aggregator, device, num_classes, many_classes=None, medium_classes=None, few_classes=None):
@@ -324,7 +289,10 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
             print(f"Warning: Error calculating group accuracies: {e}")
             many_acc = medium_acc = few_acc = 0.0
     
-    return test_losses, top1, many_acc, medium_acc, few_acc, balanced_top1, f1
+    per_class_accuracies = class_correct / class_total
+    per_class_accuracies = per_class_accuracies.cpu().numpy()
+    
+    return test_losses, top1, many_acc, medium_acc, few_acc, balanced_top1, f1, per_class_accuracies
 
 
 def main(args):
@@ -491,10 +459,10 @@ def main(args):
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
         
         # Train
-        train_losses, train_acc = train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch)
+        train_losses, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch)
         
         # Evaluate
-        test_losses, test_acc, many_acc, medium_acc, few_acc, test_balanced_acc, test_f1 = evaluate(
+        test_losses, test_acc, many_acc, medium_acc, few_acc, test_balanced_acc, test_f1, test_per_class_accuracies = evaluate(
             model, test_loader, criterion, aggregator, device, num_classes, many_classes, medium_classes, few_classes
         )
         
@@ -512,6 +480,14 @@ def main(args):
         if many_acc is not None and medium_acc is not None and few_acc is not None:
             logger.info(f'Group Accuracies - Many (>100): {many_acc:.2f}%, Medium (20-100): {medium_acc:.2f}%, Few (<20): {few_acc:.2f}%')
         
+        # Calculate hypervolume metrics for multi-objective losses
+        # train_loss_hypervolume = calculate_loss_hypervolume(train_losses)
+        test_loss_hypervolume = calculate_loss_hypervolume(test_losses)
+        
+        # Calculate hypervolume metrics for multi-objective per-class accuracies
+        # train_accuracy_hypervolume = calculate_accuracy_hypervolume(train_per_class_accuracies)
+        test_accuracy_hypervolume = calculate_accuracy_hypervolume(test_per_class_accuracies)
+        
         # Wandb logging
         log_dict = {
             'Epoch': epoch,
@@ -524,15 +500,22 @@ def main(args):
             'Test/few_accuracy': few_acc,
             'Test/balanced_accuracy': test_balanced_acc,
             'Test/f1': test_f1,
+            'Test/loss_hypervolume': test_loss_hypervolume,
+            'Test/accuracy_hypervolume': test_accuracy_hypervolume,
             'lr': scheduler.get_last_lr()[0],
         }
         
-        # Log per-class losses
-        # for i in range(num_classes):
+        # Log per-class losses and accuracies
         for i, l in enumerate(train_losses):
             log_dict[f'Train/loss_{i}'] = l
         for i, l in enumerate(test_losses):
             log_dict[f'Test/loss_{i}'] = l
+        
+        # Log per-class accuracies
+        for i, acc in enumerate(train_per_class_accuracies):
+            log_dict[f'Train/class_accuracy_{i}'] = acc
+        for i, acc in enumerate(test_per_class_accuracies):
+            log_dict[f'Test/class_accuracy_{i}'] = acc
         
         wandb.log(log_dict)
         
@@ -576,8 +559,18 @@ def main(args):
         'Final/test_few_accuracy': few_acc,
         'Final/test_loss': np.mean(test_losses),
         'Final/train_accuracy': train_acc,
-        'Final/train_loss': np.mean(train_losses)
+        'Final/train_loss': np.mean(train_losses),
+        'Final/test_loss_hypervolume': test_loss_hypervolume,
+        'Final/test_accuracy_hypervolume': test_accuracy_hypervolume
     }
+
+    # Log per-class losses and accuracies
+    for i, l in enumerate(test_losses):
+        final_log[f'Final/test_loss_class_{i}'] = l
+        
+    # Log per-class accuracies
+    for i, acc in enumerate(test_per_class_accuracies):
+        final_log[f'Final/test_accuracy_class_{i}'] = acc
 
     wandb.log(final_log)
     
@@ -590,7 +583,7 @@ if __name__ == '__main__':
                                                         'snake', 'snake12'], 
                        default='cifar10', help='Dataset to use')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben'])
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc'])
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--imb_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')

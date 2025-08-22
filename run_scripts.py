@@ -100,7 +100,7 @@ if __name__ == "__main__":
     parser.add_argument('--dataset', type=str, default='cifar100-lt', help='Dataset to use')
     parser.add_argument('--imb_factor', type=int, default=50, help='Imbalance factor')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben'])
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc'])
     parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", 
                         help='The list of aggregator names, separated by commas')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')

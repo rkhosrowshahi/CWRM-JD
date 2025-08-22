@@ -136,6 +136,57 @@ class CBEffectNumSampler(torch.utils.data.sampler.Sampler):
 
     def __len__(self):
         return self.num_samples 
+    
+
+class CBConditionalSampler(torch.utils.data.sampler.Sampler):
+
+    def __init__(self, dataset, indices=None, num_samples=None):
+                
+        # if indices is not provided, 
+        # all elements in the dataset will be considered
+        self.indices = list(range(len(dataset))) \
+            if indices is None else indices
+            
+        # if num_samples is not provided, 
+        # draw `len(indices)` samples in each iteration
+        self.num_samples = len(self.indices) \
+            if num_samples is None else num_samples
+            
+        # distribution of classes in the dataset 
+        self.unique_classes, class_indices = np.unique(dataset.targets, return_inverse=True)
+        self.class_sizes = np.bincount(class_indices)
+        self.class_log_sizes = np.log(self.class_sizes + 1)
+       
+        # Per-class weights: log(class_size + 1) / class_size
+        per_cls_weights = self.class_log_sizes / self.class_sizes
+        print(f'per-class weights: {per_cls_weights}')
+        
+        # Weights per sample: assign per-class weight to each sample based on its class
+        weights = per_cls_weights[class_indices]
+
+        print(f'class sizes: {self.class_sizes}')
+        print(f'class log sizes: {self.class_log_sizes}')
+        print(f'per-class weights: {per_cls_weights}')
+        print(f'sum of per-class weights: {sum(per_cls_weights)}')
+        
+        self.per_cls_weights = per_cls_weights
+        self.weights = torch.FloatTensor(weights)
+        self.replacement = True
+        
+    def _get_label(self, dataset, idx):
+        return dataset.targets[idx]
+                
+    def __iter__(self):
+        # Use multinomial to sample indices based on weights
+        sampled_indices = torch.multinomial(
+            self.weights, 
+            self.num_samples, 
+            self.replacement
+        ).tolist()
+        return iter(sampled_indices)
+
+    def __len__(self):
+        return self.num_samples
 
 class RandomCycleIter:
 
@@ -206,5 +257,7 @@ def get_sampler(sampler_name):
         return EffectNumSampler
     elif sampler_name == 'cben':
         return CBEffectNumSampler
+    elif sampler_name == 'cbc':
+        return CBConditionalSampler
     else:
         return None
