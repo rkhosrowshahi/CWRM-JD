@@ -469,8 +469,10 @@ def main(args):
         # Update scheduler
         if args.scheduler == 'cosine' and epoch <= int(args.epochs * 0.8):
             scheduler.step()
-        else:
+        elif args.scheduler != 'cosine':
             scheduler.step()
+        else:
+            pass
         
         # Log results
         logger.info(f'Train Loss: {np.mean(train_losses):.4f}, Train Acc: {train_acc:.2f}%')
