@@ -450,6 +450,9 @@ def main(args):
         else:
             logger.error(f'No checkpoint found at {args.resume}')
     
+    test_loss_hypervolume = 0.0
+    test_accuracy_hypervolume = 0.0
+    
     # Training loop
     logger.info('Starting training...')
     start_time = time.time()
@@ -475,12 +478,13 @@ def main(args):
             logger.info(f'Group Accuracies - Many (>100): {many_acc:.2f}%, Medium (20-100): {medium_acc:.2f}%, Few (<20): {few_acc:.2f}%')
         
         # Calculate hypervolume metrics for multi-objective losses
-        # train_loss_hypervolume = calculate_loss_hypervolume(train_losses)
-        test_loss_hypervolume = calculate_loss_hypervolume(test_losses)
+        if epoch % 20 == 0:
+            # train_loss_hypervolume = calculate_loss_hypervolume(train_losses)
+            test_loss_hypervolume = calculate_loss_hypervolume(test_losses)
         
-        # Calculate hypervolume metrics for multi-objective per-class accuracies
-        # train_accuracy_hypervolume = calculate_accuracy_hypervolume(train_per_class_accuracies)
-        test_accuracy_hypervolume = calculate_accuracy_hypervolume(test_per_class_accuracies)
+            # Calculate hypervolume metrics for multi-objective per-class accuracies
+            # train_accuracy_hypervolume = calculate_accuracy_hypervolume(train_per_class_accuracies)
+            test_accuracy_hypervolume = calculate_accuracy_hypervolume(test_per_class_accuracies)
         
         # Wandb logging
         log_dict = {
