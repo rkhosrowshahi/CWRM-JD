@@ -97,14 +97,14 @@ if __name__ == "__main__":
     print(f"🚀 Script started at: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
 
     parser = argparse.ArgumentParser(description='Run training scripts')
-    parser.add_argument('--dataset', type=str, default='cifar100-lt', help='Dataset to use')
+    parser.add_argument('--dataset', type=str, default='cifar10-lt', help='Dataset to use')
     parser.add_argument('--imb_factor', type=int, default=50, help='Imbalance factor')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
                         choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc'])
     parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", 
                         help='The list of aggregator names, separated by commas')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
-    parser.add_argument('--milestones', type=str, default="100,150", help='Milestones for learning rate scheduler')
+    parser.add_argument('--milestones', type=str, default="180,190", help='Milestones for learning rate scheduler')
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
