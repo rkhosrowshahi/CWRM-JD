@@ -715,7 +715,7 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
     elif scheduler_type == 'warmup_multistep':
         return WarmupMultiStepLR(optimizer, 
                                  milestones=milestones, 
-                                 gamma=0.1, 
+                                 gamma=0.01, 
                                  warmup_epochs=5)
     elif scheduler_type == 'none':
         return optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lambda epoch: 1.0)
