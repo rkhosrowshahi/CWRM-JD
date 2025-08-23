@@ -40,7 +40,8 @@ def main(args):
         'milestones': args.milestones,
         'autoaug': args.autoaug,
         'cutout': args.cutout,
-        'scheduler': args.scheduler
+        'scheduler': args.scheduler,
+        'wd': args.wd
     }
     
     # Define aggregators to test
@@ -53,7 +54,7 @@ def main(args):
                 f"--imb_factor {config['imb_factor']} "
                 f"--arch {config['arch']} --batch_size {config['batch_size']} "
                 f"--pretrained --lr {config['lr']} --optimizer {config['optimizer']} "
-                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --scheduler {config['scheduler']}")
+                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --scheduler {config['scheduler']} --wd {config['wd']}")
     if config['autoaug']:
         base_cmd += " --autoaug"
     if config['cutout']:
@@ -110,6 +111,7 @@ if __name__ == "__main__":
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
                         choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep'])
     parser.add_argument('--start_idx', type=int, default=0, help='Start seed index for random number generator')
+    parser.add_argument('--wd', type=float, default=5e-4, help='Weight decay')
     args = parser.parse_args()
 
     try:
