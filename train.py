@@ -479,7 +479,7 @@ def main(args):
             logger.info(f'Group Accuracies - Many (>100): {many_acc:.2f}%, Medium (20-100): {medium_acc:.2f}%, Few (<20): {few_acc:.2f}%')
         
         # Calculate hypervolume metrics for multi-objective losses
-        if epoch % 20 == 0:
+        if epoch % 20 == 0 or epoch == 1:
             # train_loss_hypervolume = calculate_loss_hypervolume(train_losses)
             test_loss_hypervolume = calculate_loss_hypervolume(test_losses)
         
