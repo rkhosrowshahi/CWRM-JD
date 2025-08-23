@@ -405,6 +405,7 @@ def main(args):
             "sampler": args.sampler,
             "arch": args.arch,
             "batch_size": str(args.batch_size),
+            "optimizer": args.optimizer,
             "epochs": str(args.epochs),
             "learning_rate": str(args.lr),
             "scheduler": args.scheduler,
