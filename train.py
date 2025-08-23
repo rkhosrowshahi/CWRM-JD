@@ -599,10 +599,10 @@ if __name__ == '__main__':
     parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
     parser.add_argument('--agg', type=str, default=None, help='Aggregator name', 
                         choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
-    parser.add_argument('--optimizer', type=str, default='sgd', help='Optimizer name', 
+    parser.add_argument('--optimizer', type=str, default='adam', help='Optimizer name', 
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
-                        choices=['none', 'cosine', 'cosine_warmup', 'multistep', 'warmup_multistep'])
+                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep'])
     parser.add_argument('--milestones', type=str, default='160,180', help='Milestones for scheduler')
     parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
     parser.add_argument('--epochs', type=int, default=200, help='Number of epochs')

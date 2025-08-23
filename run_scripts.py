@@ -104,11 +104,11 @@ if __name__ == "__main__":
     parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", 
                         help='The list of aggregator names, separated by commas')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
-    parser.add_argument('--milestones', type=str, default="180,190", help='Milestones for learning rate scheduler')
+    parser.add_argument('--milestones', type=str, default="120,160", help='Milestones for learning rate scheduler')
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
-                        choices=['none', 'cosine', 'cosine_warmup', 'multistep', 'warmup_multistep'])
+                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep'])
     parser.add_argument('--start_idx', type=int, default=0, help='Start seed index for random number generator')
     args = parser.parse_args()
 

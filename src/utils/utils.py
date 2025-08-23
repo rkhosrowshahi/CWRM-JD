@@ -12,7 +12,7 @@ from sklearn.model_selection import train_test_split
 from PIL import Image
 import numpy as np
 from .autoaug import CIFAR10Policy, Cutout
-from .lr_scheduler import WarmupMultiStepLR
+from .lr_scheduler import WarmupMultiStepLR, WarmupCosineAnnealingLR
 from ..models.resnet import resnet20, resnet32, resnet56
 
 
@@ -703,11 +703,25 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
         return optim.lr_scheduler.CosineAnnealingLR(optimizer, 
                                                      T_max=int(epochs), 
                                                      eta_min=optimizer.param_groups[0]['lr'] * 1e-2)
-    elif scheduler_type == 'cosine_warmup':
+    elif scheduler_type == 'cosine_warmrestarts':
         return optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer, 
                                                               T_0=int(epochs * 0.25), 
                                                               T_mult=1,
                                                               eta_min=optimizer.param_groups[0]['lr'] * 1e-2)
+    elif scheduler_type == 'warmup10_cosine':
+        return WarmupCosineAnnealingLR(optimizer, 
+                                       T_max=int(epochs), 
+                                       eta_min=optimizer.param_groups[0]['lr'] * 1e-2,
+                                       warmup_epochs=10,
+                                       warmup_factor=1.0/3,
+                                       warmup_method="linear")
+    elif scheduler_type == 'warmup20_cosine':
+        return WarmupCosineAnnealingLR(optimizer, 
+                                       T_max=int(epochs), 
+                                       eta_min=optimizer.param_groups[0]['lr'] * 1e-2,
+                                       warmup_epochs=20,
+                                       warmup_factor=1.0/3,
+                                       warmup_method="linear")
     elif scheduler_type == 'multistep':
         return optim.lr_scheduler.MultiStepLR(optimizer, 
                                               milestones=milestones, 
@@ -720,7 +734,7 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
     elif scheduler_type == 'none':
         return optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lambda epoch: 1.0)
     else:
-        raise ValueError(f'Unsupported scheduler: {scheduler_type}, only none, cosine, multistep, warmup_multistep are supported')
+        raise ValueError(f'Unsupported scheduler: {scheduler_type}, only none, cosine, cosine_warmrestarts, warmup10_cosine, warmup20_cosine, multistep, warmup_multistep are supported')
     
 
 def get_optimizer(optimizer_type: str, model: nn.Module, lr: float, momentum: float, weight_decay: float):

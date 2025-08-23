@@ -11,3 +11,5 @@ activate.ps1
 ./scripts.bat
 scripts_unix.sh
 .vscode/
+test_scheduler.py
+cosine_warmup_schedule.png
