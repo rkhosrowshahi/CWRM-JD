@@ -34,7 +34,7 @@ def main(args):
         'imb_factor': args.imb_factor,
         'arch': 'resnet32',
         'batch_size': 256,
-        'optimizer': 'adam',
+        'optimizer': 'sgd',
         'lr': args.lr,
         'epochs': 200,
         'milestones': args.milestones,
