@@ -106,7 +106,7 @@ if __name__ == "__main__":
     parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", 
                         help='The list of aggregator names, separated by commas')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
-    parser.add_argument('--milestones', type=str, default="120,160", help='Milestones for learning rate scheduler')
+    parser.add_argument('--milestones', type=str, default="160,180", help='Milestones for learning rate scheduler')
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
