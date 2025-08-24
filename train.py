@@ -18,6 +18,10 @@ import wandb
 import logging
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
+
+# Set environment variables for better CUDA error handling
+os.environ['CUDA_LAUNCH_BLOCKING'] = '1'  # Enable synchronous CUDA error reporting
+os.environ['TORCH_USE_CUDA_DSA'] = '1'    # Enable device-side assertions
 from src.dataset.dataloader import get_dataset
 from src.jd import NUPGrad, PNUPGrad
 from sklearn.metrics import balanced_accuracy_score, f1_score
@@ -211,22 +215,43 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
             total += targets.size(0)
             correct += predicted.eq(targets).sum().item()
             
-            # Update per-class accuracy tracking
+            # Update per-class accuracy tracking with bounds checking
             for i in range(targets.size(0)):
-                label = targets[i]
-                class_total[label] += 1
-                if predicted[i] == label:
-                    class_correct[label] += 1
+                label = targets[i].item()  # Convert tensor to python int
+                pred = predicted[i].item()  # Convert tensor to python int
+                
+                # Bounds checking to prevent CUDA memory access errors
+                if 0 <= label < num_classes:
+                    class_total[label] += 1
+                    if pred == label:
+                        class_correct[label] += 1
+                else:
+                    print(f"Warning: Invalid label {label} encountered, skipping...")
+                    continue
             
             # Collect predictions and targets for F1 score with error handling
             try:
                 # Synchronize CUDA before conversion
                 if device.type == 'cuda':
                     torch.cuda.synchronize()
-                all_predictions.extend(predicted.cpu().numpy())
-                all_targets.extend(targets.cpu().numpy())
+                    
+                # Convert to CPU with bounds checking
+                pred_cpu = predicted.cpu().numpy()
+                targets_cpu = targets.cpu().numpy()
+                
+                # Additional validation
+                if pred_cpu.max() >= num_classes or pred_cpu.min() < 0:
+                    print(f"Warning: Invalid predictions detected: min={pred_cpu.min()}, max={pred_cpu.max()}")
+                if targets_cpu.max() >= num_classes or targets_cpu.min() < 0:
+                    print(f"Warning: Invalid targets detected: min={targets_cpu.min()}, max={targets_cpu.max()}")
+                    
+                all_predictions.extend(pred_cpu)
+                all_targets.extend(targets_cpu)
             except RuntimeError as e:
                 print(f"Warning: Error converting predictions/targets to CPU: {e}")
+                # Try to recover by clearing CUDA cache
+                if device.type == 'cuda':
+                    torch.cuda.empty_cache()
                 continue
     
     # Average losses with error handling
@@ -262,26 +287,26 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
             class_correct_cpu = class_correct.cpu()
             class_total_cpu = class_total.cpu()
             
-            # Calculate Many classes accuracy (>100 samples)
+            # Calculate Many classes accuracy (>100 samples) with bounds checking
             if len(many_classes) > 0:
-                many_correct = sum(class_correct_cpu[i] for i in many_classes)
-                many_total = sum(class_total_cpu[i] for i in many_classes)
+                many_correct = sum(class_correct_cpu[i] for i in many_classes if 0 <= i < num_classes)
+                many_total = sum(class_total_cpu[i] for i in many_classes if 0 <= i < num_classes)
                 many_acc = (many_correct / many_total * 100.0).item() if many_total > 0 else 0.0
             else:
                 many_acc = 0.0
                 
-            # Calculate Medium classes accuracy (20-100 samples)
+            # Calculate Medium classes accuracy (20-100 samples) with bounds checking
             if len(medium_classes) > 0:
-                medium_correct = sum(class_correct_cpu[i] for i in medium_classes)
-                medium_total = sum(class_total_cpu[i] for i in medium_classes)
+                medium_correct = sum(class_correct_cpu[i] for i in medium_classes if 0 <= i < num_classes)
+                medium_total = sum(class_total_cpu[i] for i in medium_classes if 0 <= i < num_classes)
                 medium_acc = (medium_correct / medium_total * 100.0).item() if medium_total > 0 else 0.0
             else:
                 medium_acc = 0.0
                 
-            # Calculate Few classes accuracy (<20 samples)
+            # Calculate Few classes accuracy (<20 samples) with bounds checking
             if len(few_classes) > 0:
-                few_correct = sum(class_correct_cpu[i] for i in few_classes)
-                few_total = sum(class_total_cpu[i] for i in few_classes)
+                few_correct = sum(class_correct_cpu[i] for i in few_classes if 0 <= i < num_classes)
+                few_total = sum(class_total_cpu[i] for i in few_classes if 0 <= i < num_classes)
                 few_acc = (few_correct / few_total * 100.0).item() if few_total > 0 else 0.0
             else:
                 few_acc = 0.0
