@@ -329,8 +329,8 @@ def main(args):
     else:
         sampler = get_sampler(args.sampler)(train_dataset)
     
-    train_loader = DataLoader(train_dataset, sampler=sampler, batch_size=args.batch_size, shuffle=sampler is None, num_workers=4, pin_memory=True, drop_last=False)
-    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=4, pin_memory=True, drop_last=False)
+    train_loader = DataLoader(train_dataset, sampler=sampler, batch_size=args.batch_size, shuffle=sampler is None, num_workers=args.num_workers, pin_memory=True, drop_last=False)
+    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers, pin_memory=True, drop_last=False)
     
     logger.info(f'Dataset: {args.dataset.upper()}')
     logger.info(f'Number of classes: {num_classes}')
@@ -611,6 +611,7 @@ if __name__ == '__main__':
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
     parser.add_argument('--wd', type=float, default=5e-4, help='Weight decay')
     parser.add_argument('--momentum', type=float, default=0.9, help='Momentum')
+    parser.add_argument('--num_workers', type=int, default=2, help='Number of workers')
     parser.add_argument('--data_dir', type=str, default='./data', help='Data directory')
     parser.add_argument('--save_dir', type=str, default='./checkpoints', help='Save directory')
     parser.add_argument('--resume', type=str, default='', help='Resume from checkpoint')

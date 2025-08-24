@@ -3,6 +3,76 @@ import numpy as np
 import random
 import torch
 
+# Module-level transform functions to avoid pickle issues with multiprocessing
+def rotate_with_fill(img, magnitude, fillcolor=(128, 128, 128)):
+    """Rotate image with fill color."""
+    rot = img.convert("RGBA").rotate(magnitude)
+    return Image.composite(rot, Image.new("RGBA", rot.size, (128,) * 4), rot).convert(img.mode)
+
+def shear_x_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply shear transformation in X direction."""
+    return img.transform(
+        img.size, Image.AFFINE, (1, magnitude * random.choice([-1, 1]), 0, 0, 1, 0),
+        Image.BICUBIC, fillcolor=fillcolor)
+
+def shear_y_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply shear transformation in Y direction."""
+    return img.transform(
+        img.size, Image.AFFINE, (1, 0, 0, magnitude * random.choice([-1, 1]), 1, 0),
+        Image.BICUBIC, fillcolor=fillcolor)
+
+def translate_x_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply translation in X direction."""
+    return img.transform(
+        img.size, Image.AFFINE, (1, 0, magnitude * img.size[0] * random.choice([-1, 1]), 0, 1, 0),
+        fillcolor=fillcolor)
+
+def translate_y_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply translation in Y direction."""
+    return img.transform(
+        img.size, Image.AFFINE, (1, 0, 0, 0, 1, magnitude * img.size[1] * random.choice([-1, 1])),
+        fillcolor=fillcolor)
+
+def rotate_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply rotation transform."""
+    return rotate_with_fill(img, magnitude, fillcolor)
+
+def color_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply color enhancement."""
+    return ImageEnhance.Color(img).enhance(1 + magnitude * random.choice([-1, 1]))
+
+def posterize_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply posterize transform."""
+    return ImageOps.posterize(img, int(magnitude))
+
+def solarize_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply solarize transform."""
+    return ImageOps.solarize(img, int(magnitude))
+
+def contrast_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply contrast enhancement."""
+    return ImageEnhance.Contrast(img).enhance(1 + magnitude * random.choice([-1, 1]))
+
+def sharpness_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply sharpness enhancement."""
+    return ImageEnhance.Sharpness(img).enhance(1 + magnitude * random.choice([-1, 1]))
+
+def brightness_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply brightness enhancement."""
+    return ImageEnhance.Brightness(img).enhance(1 + magnitude * random.choice([-1, 1]))
+
+def autocontrast_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply autocontrast transform."""
+    return ImageOps.autocontrast(img)
+
+def equalize_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply equalize transform."""
+    return ImageOps.equalize(img)
+
+def invert_transform(img, magnitude, fillcolor=(128, 128, 128)):
+    """Apply invert transform."""
+    return ImageOps.invert(img)
+
 
 class Cutout(object):
     def __init__(self, n_holes, length):
@@ -216,67 +286,12 @@ class SubPolicy(object):
             "invert": [0] * 10
         }
 
-        # from https://stackoverflow.com/questions/5252170/specify-image-filling-color-when-rotating-in-python-with-pil-and-setting-expand
-        def rotate_with_fill(img, magnitude):
-            rot = img.convert("RGBA").rotate(magnitude)
-            return Image.composite(rot, Image.new("RGBA", rot.size, (128,) * 4), rot).convert(img.mode)
-
-        # Define transformation functions as regular functions instead of lambdas to avoid pickle issues
-        def shear_x(img, magnitude):
-            return img.transform(
-                img.size, Image.AFFINE, (1, magnitude * random.choice([-1, 1]), 0, 0, 1, 0),
-                Image.BICUBIC, fillcolor=fillcolor)
-        
-        def shear_y(img, magnitude):
-            return img.transform(
-                img.size, Image.AFFINE, (1, 0, 0, magnitude * random.choice([-1, 1]), 1, 0),
-                Image.BICUBIC, fillcolor=fillcolor)
-        
-        def translate_x(img, magnitude):
-            return img.transform(
-                img.size, Image.AFFINE, (1, 0, magnitude * img.size[0] * random.choice([-1, 1]), 0, 1, 0),
-                fillcolor=fillcolor)
-        
-        def translate_y(img, magnitude):
-            return img.transform(
-                img.size, Image.AFFINE, (1, 0, 0, 0, 1, magnitude * img.size[1] * random.choice([-1, 1])),
-                fillcolor=fillcolor)
-        
-        def rotate_transform(img, magnitude):
-            return rotate_with_fill(img, magnitude)
-        
-        def color_transform(img, magnitude):
-            return ImageEnhance.Color(img).enhance(1 + magnitude * random.choice([-1, 1]))
-        
-        def posterize_transform(img, magnitude):
-            return ImageOps.posterize(img, int(magnitude))
-        
-        def solarize_transform(img, magnitude):
-            return ImageOps.solarize(img, int(magnitude))
-        
-        def contrast_transform(img, magnitude):
-            return ImageEnhance.Contrast(img).enhance(1 + magnitude * random.choice([-1, 1]))
-        
-        def sharpness_transform(img, magnitude):
-            return ImageEnhance.Sharpness(img).enhance(1 + magnitude * random.choice([-1, 1]))
-        
-        def brightness_transform(img, magnitude):
-            return ImageEnhance.Brightness(img).enhance(1 + magnitude * random.choice([-1, 1]))
-        
-        def autocontrast_transform(img, magnitude):
-            return ImageOps.autocontrast(img)
-        
-        def equalize_transform(img, magnitude):
-            return ImageOps.equalize(img)
-        
-        def invert_transform(img, magnitude):
-            return ImageOps.invert(img)
-
+        # Map operation names to the module-level functions
         func = {
-            "shearX": shear_x,
-            "shearY": shear_y,
-            "translateX": translate_x,
-            "translateY": translate_y,
+            "shearX": shear_x_transform,
+            "shearY": shear_y_transform,
+            "translateX": translate_x_transform,
+            "translateY": translate_y_transform,
             "rotate": rotate_transform,
             "color": color_transform,
             "posterize": posterize_transform,
@@ -295,9 +310,11 @@ class SubPolicy(object):
         self.p2 = p2
         self.operation2 = func[operation2]
         self.magnitude2 = ranges[operation2][magnitude_idx2]
-
+        self.fillcolor = fillcolor
 
     def __call__(self, img):
-        if random.random() < self.p1: img = self.operation1(img, self.magnitude1)
-        if random.random() < self.p2: img = self.operation2(img, self.magnitude2)
+        if random.random() < self.p1: 
+            img = self.operation1(img, self.magnitude1, self.fillcolor)
+        if random.random() < self.p2: 
+            img = self.operation2(img, self.magnitude2, self.fillcolor)
         return img
