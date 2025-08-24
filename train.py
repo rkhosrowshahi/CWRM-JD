@@ -611,7 +611,7 @@ if __name__ == '__main__':
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
     parser.add_argument('--wd', type=float, default=5e-4, help='Weight decay')
     parser.add_argument('--momentum', type=float, default=0.9, help='Momentum')
-    parser.add_argument('--num_workers', type=int, default=2, help='Number of workers')
+    parser.add_argument('--num_workers', type=int, default=4, help='Number of workers')
     parser.add_argument('--data_dir', type=str, default='./data', help='Data directory')
     parser.add_argument('--save_dir', type=str, default='./checkpoints', help='Save directory')
     parser.add_argument('--resume', type=str, default='', help='Resume from checkpoint')
