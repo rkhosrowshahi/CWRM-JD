@@ -1,11 +1,9 @@
-from collections import Counter
-import os
+import numpy as np
 import torch
 import torch.nn as nn
-import torch.optim as optim 
-
-import numpy as np
-
+import torch.optim as optim
+import torchvision
+from collections import Counter
 from .lr_scheduler import WarmupMultiStepLR, WarmupCosineAnnealingLR
 from ..models.resnet import resnet20, resnet32, resnet56
 
