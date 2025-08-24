@@ -301,8 +301,8 @@ def main(args):
     np.random.seed(args.seed)
     random.seed(args.seed)
     torch.cuda.manual_seed(args.seed)
-    # torch.backends.cudnn.deterministic = True
-    # torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = True
     
     # Setup logging
     logging.basicConfig(level=logging.INFO)
