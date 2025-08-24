@@ -18,6 +18,7 @@ import wandb
 import logging
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
+from src.dataset.dataloader import get_dataset
 from src.jd import NUPGrad, PNUPGrad
 from sklearn.metrics import balanced_accuracy_score, f1_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
@@ -352,7 +353,7 @@ def main(args):
     objective = nn.CrossEntropyLoss(reduction='none')
         
     # Setup optimizer and scheduler
-    optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, momentum=args.momentum, weight_decay=args.weight_decay)
+    optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, momentum=args.momentum, weight_decay=args.wd)
     
     scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=list(map(int, args.milestones.split(','))), epochs=int(args.epochs))
     if args.scheduler == 'cosine':
@@ -410,7 +411,7 @@ def main(args):
             "learning_rate": str(args.lr),
             "scheduler": args.scheduler,
             "lr_milestones": args.milestones,
-            "weight_decay": str(args.weight_decay),
+            "weight_decay": str(args.wd),
             "momentum": str(args.momentum),
             "num_classes": str(num_classes),
             "seed": str(args.seed),
@@ -587,7 +588,7 @@ def main(args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Multi-Objective ResNet-18 Training on CIFAR')
     parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar10-lt', 'cifar100', 'cifar100-lt', 
-                                                        'snake', 'snake12'], 
+                                                        'snake', 'snake12', 'inat-lt', 'places-lt', 'imagenet-lt'], 
                        default='cifar10', help='Dataset to use')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
                         choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc'])
@@ -608,7 +609,7 @@ if __name__ == '__main__':
     parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
     parser.add_argument('--epochs', type=int, default=200, help='Number of epochs')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
-    parser.add_argument('--weight_decay', type=float, default=5e-4, help='Weight decay')
+    parser.add_argument('--wd', type=float, default=5e-4, help='Weight decay')
     parser.add_argument('--momentum', type=float, default=0.9, help='Momentum')
     parser.add_argument('--data_dir', type=str, default='./data', help='Data directory')
     parser.add_argument('--save_dir', type=str, default='./checkpoints', help='Save directory')
