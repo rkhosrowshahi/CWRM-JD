@@ -329,8 +329,8 @@ def main(args):
     else:
         sampler = get_sampler(args.sampler)(train_dataset)
     
-    train_loader = DataLoader(train_dataset, sampler=sampler, batch_size=args.batch_size, shuffle=sampler is None, num_workers=0, pin_memory=False, drop_last=True)
-    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=0, pin_memory=False, drop_last=True)
+    train_loader = DataLoader(train_dataset, sampler=sampler, batch_size=args.batch_size, shuffle=sampler is None, num_workers=4, pin_memory=True, drop_last=False)
+    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=4, pin_memory=True, drop_last=False)
     
     logger.info(f'Dataset: {args.dataset.upper()}')
     logger.info(f'Number of classes: {num_classes}')
