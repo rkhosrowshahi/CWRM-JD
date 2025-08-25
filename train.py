@@ -22,6 +22,7 @@ from src.dataset.dataloader import get_dataset
 from src.jd import NUPGrad, PNUPGrad, RobustAlignedMTL, AdaptiveAlignedMTL, RobustPCGrad
 from sklearn.metrics import balanced_accuracy_score, f1_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
+from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
 from src.utils.sampler import get_sampler
 from torch.utils.data import DataLoader
@@ -86,8 +87,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
                 else:
                     raise
                 
-        # # Clip gradients to prevent exploding gradients
-        # torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
         optimizer.step()
         
         losses_cpu = losses.detach().cpu()
@@ -337,7 +336,16 @@ def main(args):
     if args.scheduler == 'cosine':
         args.milestones = 'none'
 
-    criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
+    # class_frequencies = compute_class_frequencies_from_dataset(train_dataset, num_classes)
+    if args.criterion == 'cwrm':    
+        criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
+    elif args.criterion == 'facwrm':
+        criterion = FrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, class_frequencies=class_counts)
+    elif args.criterion == 'cfacwrm':
+        criterion = ConsistentFrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, class_frequencies=class_counts)
+    else:
+        raise ValueError(f'Unsupported criterion: {args.criterion}')
+    
     if args.agg is None or args.agg == 'none':
         aggregator = None
         args.agg = 'none'
@@ -466,11 +474,12 @@ def main(args):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
 
-        # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
-        if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
-            current_aggregator = Mean() # Disable aggregator for first 5 epochs
-        else:
-            current_aggregator = aggregator # Use aggregator for the rest of the epochs
+        # # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
+        # if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
+        #     current_aggregator = Mean() # Disable aggregator for first 5 epochs
+        # else:
+        #     current_aggregator = aggregator # Use aggregator for the rest of the epochs
+        current_aggregator = aggregator
         
         # Train
         train_losses, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, start_epoch)
@@ -632,7 +641,8 @@ if __name__ == '__main__':
     parser.add_argument('--resume', type=str, default='', help='Resume from checkpoint')
     parser.add_argument('--wandb_run_id', type=str, default='', help='WandB run ID to resume (optional)')
     parser.add_argument('--seed', type=int, default=42, help='Random seed')
-        
+    parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
+                        choices=['cwrm', 'facwrm', 'cfacwrm'])
     args = parser.parse_args()
 
     main(args)

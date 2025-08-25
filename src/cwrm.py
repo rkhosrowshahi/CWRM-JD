@@ -9,21 +9,6 @@ def class_wise_loss_reduction(sample_losses: torch.Tensor, targets: torch.Tensor
     """
     device = sample_losses.device
     
-    # Validate inputs
-    # if targets.min() < 0 or targets.max() >= num_classes:
-    #     raise ValueError(f"Target values must be in range [0, {num_classes-1}], got range [{targets.min()}, {targets.max()}]")
-    
-    # # Check for valid tensor values
-    # if not torch.isfinite(sample_losses).all():
-    #     raise ValueError("Sample losses contain non-finite values (NaN or Inf)")
-    
-    # if sample_losses.size(0) != targets.size(0):
-    #     raise ValueError(f"Batch size mismatch: sample_losses has {sample_losses.size(0)} samples, targets has {targets.size(0)} samples")
-    
-    # Apply minimal clamping only to prevent truly extreme values
-    # Note: Cross-entropy can legitimately be high for very wrong predictions
-    # sample_losses = torch.clamp(sample_losses, min=0, max=1000.0)  # Only prevent truly extreme values
-    
     # Use vectorized approach for better performance and stability
     # Create one-hot encoding for targets to enable vectorized operations
     targets_one_hot = torch.zeros(sample_losses.size(0), num_classes, device=device)
@@ -95,8 +80,6 @@ class ClassWiseRiskMinimizationLoss(nn.Module):
         
         if return_present_only:
             present_class_losses = class_wise_losses[present_class_indices]
-            # if not torch.isfinite(present_class_losses).all():
-            #     raise ValueError("present_class_losses contains non-finite values")
             return class_wise_losses, present_class_losses, total_loss, present_class_indices
         
         return class_wise_losses
