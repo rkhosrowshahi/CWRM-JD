@@ -121,7 +121,7 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             global_step = (epoch - 1) * num_batches + batch_idx
             log_dict = {
                 'Train/batch_total_loss': current_loss,
-                'Train/batch_class_avg_losses': np.mean(losses),
+                'Train/batch_class_avg_losses': losses.mean().item(),
                 'Train/batch_accuracy': current_acc,
                 'Train/batch_f1': current_f1,
                 'global_step': global_step
@@ -129,7 +129,7 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             
             # Add individual losses
             for i, loss in enumerate(losses):
-                log_dict[f'Train/batch_loss_class_{i+1}'] = loss.item()
+                log_dict[f'Train_Class/batch_loss_{i+1}'] = loss.item()
             
             # Log aggregator statistics if using robust aggregators
             if hasattr(aggregator, 'get_failure_rate'):
@@ -346,9 +346,11 @@ def main(args):
     if args.criterion == 'cwrm':    
         criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
     elif args.criterion == 'facwrm':
-        criterion = FrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, class_frequencies=class_counts, normalization_strategy=args.normalization_strategy)
+        criterion = FrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, 
+                                            class_frequencies=class_counts, normalization_strategy=args.norm_strategy)
     elif args.criterion == 'cfacwrm':
-        criterion = ConsistentFrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, class_frequencies=class_counts, normalization_strategy=args.normalization_strategy)
+        criterion = ConsistentFrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, 
+                                                      class_frequencies=class_counts, normalization_strategy=args.norm_strategy)
     else:
         raise ValueError(f'Unsupported criterion: {args.criterion}')
     
@@ -534,15 +536,15 @@ def main(args):
         
         # Log per-class losses and accuracies
         for i, l in enumerate(train_class_losses):
-            log_dict[f'Train/class_loss_{i}'] = l
+            log_dict[f'Train_Class/class_loss_{i}'] = l
         for i, l in enumerate(test_class_losses):
-            log_dict[f'Test/class_loss_{i}'] = l
+            log_dict[f'Test_Class/class_loss_{i}'] = l
         
         # Log per-class accuracies
         for i, acc in enumerate(train_per_class_accuracies):
-            log_dict[f'Train/class_accuracy_{i}'] = acc
+            log_dict[f'Train_Class/class_accuracy_{i}'] = acc
         for i, acc in enumerate(test_per_class_accuracies):
-            log_dict[f'Test/class_accuracy_{i}'] = acc
+            log_dict[f'Test_Class/class_accuracy_{i}'] = acc
         
         # Log aggregator performance metrics at end of epoch
         if hasattr(aggregator, 'get_failure_rate'):
@@ -607,11 +609,11 @@ def main(args):
 
     # Log per-class losses and accuracies
     for i, l in enumerate(test_class_losses):
-        final_log[f'Final/test_loss_class_{i}'] = l
+        final_log[f'Final_Class/test_loss_{i}'] = l
         
     # Log per-class accuracies
     for i, acc in enumerate(test_per_class_accuracies):
-        final_log[f'Final/test_accuracy_class_{i}'] = acc
+        final_log[f'Final_Class/test_accuracy_{i}'] = acc
 
     wandb.log(final_log)
     
@@ -652,7 +654,7 @@ if __name__ == '__main__':
     parser.add_argument('--seed', type=int, default=42, help='Random seed')
     parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
                         choices=['cwrm', 'facwrm', 'cfacwrm'])
-    parser.add_argument('--norm_strategy', type=str, default='log_balanced', help='Normalization strategy for FACWRM or CFACWRM', 
+    parser.add_argument('--norm_strategy', type=str, default='none', help='Normalization strategy for FACWRM or CFACWRM', 
                         choices=['inverse_sqrt', 'inverse', 'balanced', 'effective_numbers', 'log_balanced', 'none'])
     args = parser.parse_args()
 

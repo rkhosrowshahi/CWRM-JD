@@ -40,7 +40,7 @@ class FrequencyNormalizedCWRM(nn.Module):
                  objective: nn.Module, 
                  num_classes: int,
                  class_frequencies: Optional[Union[List[int], np.ndarray, torch.Tensor]] = None,
-                 normalization_strategy: str = 'log_balanced',
+                 normalization_strategy: str = 'inverse_sqrt',
                  temperature: float = 1.0,
                  eps: float = 1e-8,
                  beta: float = 0.9999,

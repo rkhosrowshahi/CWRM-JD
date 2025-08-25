@@ -52,7 +52,8 @@ def main(args):
         'scheduler': args.scheduler,
         'wd': args.wd,
         'num_workers': args.num_workers,
-        'criterion': args.criterion
+        'criterion': args.criterion,
+        'norm_strategy': args.norm_strategy
     }
     
     # Define aggregators to test
@@ -65,7 +66,10 @@ def main(args):
                 f"--imb_factor {config['imb_factor']} "
                 f"--arch {config['arch']} --batch_size {config['batch_size']} "
                 f"--pretrained --lr {config['lr']} --optimizer {config['optimizer']} "
-                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --scheduler {config['scheduler']} --wd {config['wd']} --num_workers {config['num_workers']} --criterion {config['criterion']}")
+                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} "
+                f"--scheduler {config['scheduler']} --wd {config['wd']} --num_workers {config['num_workers']} "
+                f"--criterion {config['criterion']} --norm_strategy {config['norm_strategy']}")
+                
     if config['autoaug']:
         base_cmd += " --autoaug"
     if config['cutout']:
@@ -126,6 +130,8 @@ if __name__ == "__main__":
     parser.add_argument('--num_workers', type=int, default=4, help='Number of workers')
     parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
                         choices=['cwrm', 'facwrm', 'cfacwrm'])
+    parser.add_argument('--norm_strategy', type=str, default='none', help='Normalization strategy', 
+                        choices=['none', 'inverse', 'inverse_sqrt', 'balanced', 'effective_numbers', 'log_balanced'])
     args = parser.parse_args()
 
     try:
