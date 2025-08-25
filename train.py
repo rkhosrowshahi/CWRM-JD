@@ -19,7 +19,7 @@ import logging
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
 from src.dataset.dataloader import get_dataset
-from src.jd import NUPGrad, PNUPGrad, RobustAlignedMTL, AdaptiveAlignedMTL
+from src.jd import NUPGrad, PNUPGrad, RobustAlignedMTL, AdaptiveAlignedMTL, RobustPCGrad
 from sklearn.metrics import balanced_accuracy_score, f1_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from src.utils.utils import *
@@ -60,6 +60,20 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         
         # Forward pass
         optimizer.zero_grad()
+        
+        # Check model parameters for numerical stability (but don't reinitialize every time)
+        params_with_issues = []
+        for name, param in model.named_parameters():
+            if not torch.isfinite(param).all():
+                params_with_issues.append(name)
+        
+        if params_with_issues:
+            print(f"Warning: Model parameters contain non-finite values: {len(params_with_issues)} parameters affected")
+            # If more than 50% of parameters are affected, skip this batch entirely
+            if len(params_with_issues) > len(list(model.named_parameters())) * 0.5:
+                print("Too many parameters affected, skipping batch...")
+                continue
+        
         outputs = model(inputs)
             
         try:
@@ -84,6 +98,16 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
                 print(f"Warning: No present class losses in batch {batch_idx}, skipping batch")
                 continue
             
+            # Additional validation for multi-objective aggregation
+            if torch.isnan(present_class_losses).any() or torch.isinf(present_class_losses).any():
+                print(f"Warning: present_class_losses contain non-finite values, skipping batch")
+                continue
+                
+            # Check for extreme values that could cause gramian issues
+            if (present_class_losses > 1000.0).any() or (present_class_losses < 0.0).any():
+                print(f"Warning: present_class_losses contain extreme values: min={present_class_losses.min().item():.6f}, max={present_class_losses.max().item():.6f}, skipping batch")
+                continue
+            
         # torch.autograd.set_detect_anomaly(True)
         # Compute multi-objective losses and backward pass via torchjd
         if aggregator is None:      
@@ -104,6 +128,9 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
                     continue
                 else:
                     raise
+        
+        # Clip gradients to prevent exploding gradients
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
                 
         optimizer.step()
         
@@ -384,6 +411,14 @@ def main(args):
             aggregator = UPGrad()
         elif args.agg == 'pcgrad':
             aggregator = PCGrad()
+        elif args.agg == 'pcgrad_robust':
+            aggregator = RobustPCGrad(
+                reg_eps=1e-6,
+                max_norm=100.0,
+                fallback_to_mean=True,
+                use_double_precision=False,
+                verbose=True
+            )
         elif args.agg == 'amtl':
             aggregator = AlignedMTL()
         elif args.agg == 'amtl_robust':
@@ -637,7 +672,7 @@ if __name__ == '__main__':
                                  'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'])
     parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
     parser.add_argument('--agg', type=str, default=None, help='Aggregator name', 
-                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'amtl_robust', 'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
+                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'pcgrad_robust', 'amtl', 'amtl_robust', 'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
     parser.add_argument('--optimizer', type=str, default='adam', help='Optimizer name', 
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 

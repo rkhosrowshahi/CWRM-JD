@@ -10,19 +10,19 @@ def class_wise_loss_reduction(sample_losses: torch.Tensor, targets: torch.Tensor
     device = sample_losses.device
     
     # Validate inputs
-    # if targets.min() < 0 or targets.max() >= num_classes:
-    #     raise ValueError(f"Target values must be in range [0, {num_classes-1}], got range [{targets.min()}, {targets.max()}]")
+    if targets.min() < 0 or targets.max() >= num_classes:
+        raise ValueError(f"Target values must be in range [0, {num_classes-1}], got range [{targets.min()}, {targets.max()}]")
     
     # Check for valid tensor values
-    # if not torch.isfinite(sample_losses).all():
-    #     raise ValueError("Sample losses contain non-finite values (NaN or Inf)")
+    if not torch.isfinite(sample_losses).all():
+        raise ValueError("Sample losses contain non-finite values (NaN or Inf)")
     
-    # if sample_losses.size(0) != targets.size(0):
-    #     raise ValueError(f"Batch size mismatch: sample_losses has {sample_losses.size(0)} samples, targets has {targets.size(0)} samples")
-    # sample_losses = torch.clamp(sample_losses, min=0, max=1e12)
-    # Clamp probabilities to avoid log(0) or log(1)
-    # epsilon = 1e-7
-    # sample_losses = torch.clamp(sample_losses, min=epsilon, max=1-epsilon)
+    if sample_losses.size(0) != targets.size(0):
+        raise ValueError(f"Batch size mismatch: sample_losses has {sample_losses.size(0)} samples, targets has {targets.size(0)} samples")
+    
+    # Apply minimal clamping only to prevent truly extreme values
+    # Note: Cross-entropy can legitimately be high for very wrong predictions
+    sample_losses = torch.clamp(sample_losses, min=0, max=1000.0)  # Only prevent truly extreme values
     
     # Use vectorized approach for better performance and stability
     # Create one-hot encoding for targets to enable vectorized operations
@@ -91,6 +91,13 @@ class ClassWiseRiskMinimizationLoss(nn.Module):
             If return_present_only=False: Tensor with class-wise losses [num_classes] (full size)
             If return_present_only=True: Tuple of (class_wise_losses[present_classes], present_class_indices) (reduced size)
         """
+        # Check for numerical stability in input logits
+        if not torch.isfinite(logits).all():
+            raise ValueError("Input logits contain non-finite values (NaN or Inf)")
+        
+        # Only apply minimal stability measures without hurting performance
+        # Note: We rely on gradient clipping and proper initialization to prevent extreme logits
+        
         batch_loss = self.objective(logits, targets)  # [batch_size]
 
         batch_size = batch_loss.size(0)
@@ -145,6 +152,13 @@ class EmpiricalRiskMinimizationLoss(nn.Module):
             Scalar loss value (if reduction='mean' or 'sum') or 
             per-sample losses [batch_size] (if reduction='none')
         """
+        # Check for numerical stability in input logits
+        if not torch.isfinite(logits).all():
+            raise ValueError("Input logits contain non-finite values (NaN or Inf)")
+        
+        # Only apply minimal stability measures without hurting performance
+        # Note: We rely on gradient clipping and proper initialization to prevent extreme logits
+        
         batch_size = logits.size(0)
         batch_loss = self.objective(logits, targets) # [batch_size]
 
