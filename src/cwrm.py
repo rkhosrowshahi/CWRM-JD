@@ -86,25 +86,12 @@ class ClassWiseRiskMinimizationLoss(nn.Module):
             If return_present_only=False: Tensor with class-wise losses [num_classes] (full size)
             If return_present_only=True: Tuple of (class_wise_losses[present_classes], present_class_indices) (reduced size)
         """
-        # Check for numerical stability in input logits
-        if not torch.isfinite(logits).all():
-            raise ValueError("Input logits contain non-finite values (NaN or Inf)")
-        
-        # Only apply minimal stability measures without hurting performance
-        # Note: We rely on gradient clipping and proper initialization to prevent extreme logits
-        
         batch_loss = self.objective(logits, targets)  # [batch_size]
 
         batch_size = batch_loss.size(0)
         total_loss = batch_loss.sum() / max(batch_size, 1)  # Avoid division by zero
         
         class_wise_losses, present_class_indices = class_wise_loss_reduction(batch_loss, targets, self.num_classes)
-        
-        # Check for numerical stability in computed losses
-        # if not torch.isfinite(class_wise_losses).all():
-        #     raise ValueError("class_wise_losses contains non-finite values")
-        # if not torch.isfinite(total_loss):
-        #     raise ValueError("total_loss contains non-finite values")
         
         if return_present_only:
             present_class_losses = class_wise_losses[present_class_indices]
@@ -147,29 +134,14 @@ class EmpiricalRiskMinimizationLoss(nn.Module):
             Scalar loss value (if reduction='mean' or 'sum') or 
             per-sample losses [batch_size] (if reduction='none')
         """
-        # Check for numerical stability in input logits
-        if not torch.isfinite(logits).all():
-            raise ValueError("Input logits contain non-finite values (NaN or Inf)")
-        
-        # Only apply minimal stability measures without hurting performance
-        # Note: We rely on gradient clipping and proper initialization to prevent extreme logits
-        
         batch_size = logits.size(0)
         batch_loss = self.objective(logits, targets) # [batch_size]
 
         total_loss = batch_loss.sum() / max(batch_size, 1)  # Avoid division by zero
         class_wise_losses, present_class_indices = class_wise_loss_reduction(batch_loss, targets, self.num_classes)
 
-        # Check for numerical stability in computed losses
-        if not torch.isfinite(class_wise_losses).all():
-            raise ValueError("class_wise_losses contains non-finite values")
-        if not torch.isfinite(total_loss):
-            raise ValueError("total_loss contains non-finite values")
-
         if return_present_only:
             present_class_losses = class_wise_losses[present_class_indices]
-            if not torch.isfinite(present_class_losses).all():
-                raise ValueError("present_class_losses contains non-finite values")
             return class_wise_losses, present_class_losses, total_loss, present_class_indices
         else:
             return class_wise_losses
