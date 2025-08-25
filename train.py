@@ -424,6 +424,7 @@ def main(args):
             "sampler": args.sampler,
             "arch": args.arch,
             "criterion": args.criterion,
+            "norm_strategy": args.norm_strategy,
             "batch_size": str(args.batch_size),
             "optimizer": args.optimizer,
             "epochs": str(args.epochs),
