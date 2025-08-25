@@ -58,7 +58,7 @@ class FrequencyNormalizedCWRM(nn.Module):
     4. Supports both present-only and consistent multi-objective optimization
     
     Normalization strategies:
-    - 'inverse_sqrt': 1/√freq - balanced approach, less aggressive than inverse
+    - 'inverse_sqrt': 1/sqrt(freq) - balanced approach, less aggressive than inverse
     - 'inverse': 1/freq - strong emphasis on rare classes
     - 'balanced': total_samples/(num_classes * freq) - sklearn-style balanced weighting
     - 'effective_numbers': Uses effective number of samples with beta parameter
@@ -81,7 +81,7 @@ class FrequencyNormalizedCWRM(nn.Module):
                  objective: nn.Module, 
                  num_classes: int,
                  class_frequencies: Optional[Union[List[int], np.ndarray, torch.Tensor]] = None,
-                 normalization_strategy: str = 'inverse_sqrt',
+                 normalization_strategy: str = 'log_balanced',
                  temperature: float = 1.0,
                  eps: float = 1e-8,
                  beta: float = 0.9999,
@@ -481,7 +481,7 @@ def compute_class_frequencies_from_dataset(dataset, num_classes: int) -> torch.T
 
 
 # Example usage and testing function
-def demonstrate_frequency_normalization():
+if __name__ == "__main__":
     """Demonstrate the frequency normalization approaches."""
     # Example: CIFAR-10 with long-tail distribution
     num_classes = 10
@@ -507,7 +507,3 @@ def demonstrate_frequency_normalization():
         print(f"\nStrategy: {strategy}")
         print(f"Weight ratio (max/min): {stats['weight_ratio']:.2f}")
         print(f"Weights: {[f'{w:.3f}' for w in stats['weights']]}")
-
-
-if __name__ == "__main__":
-    demonstrate_frequency_normalization()

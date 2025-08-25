@@ -34,7 +34,8 @@ from torch.utils.data import DataLoader
 def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch=1):
     """Train for one epoch."""
 
-    running_losses = np.zeros(num_classes)
+    running_class_losses = np.zeros(num_classes)
+    running_total_loss = 0.0
     model.train()
     running_accuracy = 0.0
     total_samples = 0
@@ -89,7 +90,8 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         optimizer.step()
         
         losses_cpu = losses.detach().cpu()
-        running_losses += losses_cpu.numpy()
+        running_class_losses += losses_cpu.numpy()
+        running_total_loss += total_loss.item()
         
         # Compute accuracy
         _, predicted = outputs.max(1)
@@ -119,7 +121,8 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             # Log to wandb every 100 batches - calculate proper global step accounting for resumed training
             global_step = (epoch - 1) * num_batches + batch_idx
             log_dict = {
-                'Train/batch_loss_total': current_loss,
+                'Train/batch_total_loss': current_loss,
+                'Train/batch_class_avg_losses': np.mean(losses),
                 'Train/batch_accuracy': current_acc,
                 'Train/batch_f1': current_f1,
                 'global_step': global_step
@@ -127,7 +130,7 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             
             # Add individual losses
             for i, loss in enumerate(losses):
-                log_dict[f'Train/batch_loss_{i+1}'] = loss.item()
+                log_dict[f'Train/batch_loss_class_{i+1}'] = loss.item()
             
             # Log aggregator statistics if using robust aggregators
             if hasattr(aggregator, 'get_failure_rate'):
@@ -136,22 +139,25 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             wandb.log(log_dict)
     
     # Average losses over epoch
-    running_losses /= num_batches
+    running_class_losses /= num_batches
+    running_total_loss /= num_batches
     
     epoch_accuracy = 100.0 * running_accuracy / total_samples
     
     train_per_class_accuracies = class_correct / class_total
     train_per_class_accuracies = train_per_class_accuracies.cpu().numpy()
     
-    return running_losses, epoch_accuracy, train_per_class_accuracies
+    return running_class_losses, running_total_loss, epoch_accuracy, train_per_class_accuracies
 
 
 def evaluate(model, test_loader, criterion, aggregator, device, num_classes, many_classes=None, medium_classes=None, few_classes=None):
     """Evaluate the model on test set."""
     model.eval()
-    test_losses = torch.zeros(num_classes, device=device)
+    test_class_losses = torch.zeros(num_classes, device=device)
+    test_total_loss = 0.0
     correct = 0
     total = 0
+    num_batches = len(test_loader)
     
     # Collect all predictions and targets for F1 score calculation
     all_predictions = []
@@ -172,7 +178,8 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
                 print(f"Warning: Error computing losses: {e}, skipping batch")
                 continue
             
-            test_losses += losses
+            test_class_losses += losses
+            test_total_loss += losses.sum().item()
             
             # Compute accuracy
             _, predicted = outputs.max(1)
@@ -202,12 +209,13 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
             all_targets.extend(targets_cpu)
     
     # Average losses with error handling
-    test_losses /= len(test_loader)
+    test_class_losses /= num_batches
+    test_total_loss /= num_batches
     try:
-        test_losses = test_losses.cpu().numpy()
+        test_class_losses = test_class_losses.cpu().numpy()
     except RuntimeError as e:
         print(f"Warning: Error converting final test losses to CPU: {e}")
-        test_losses = np.zeros(num_classes)  # Fallback to zeros
+        test_class_losses = np.zeros(num_classes)  # Fallback to zeros
     
     # accuracy = 100.0 * correct / total
 
@@ -258,7 +266,7 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
     per_class_accuracies = class_correct / class_total
     per_class_accuracies = per_class_accuracies.cpu().numpy()
     
-    return test_losses, top1, many_acc, medium_acc, few_acc, balanced_top1, f1, per_class_accuracies
+    return test_class_losses, test_total_loss, top1, many_acc, medium_acc, few_acc, balanced_top1, f1, per_class_accuracies
 
 
 def main(args):
@@ -339,9 +347,9 @@ def main(args):
     if args.criterion == 'cwrm':    
         criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
     elif args.criterion == 'facwrm':
-        criterion = FrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, class_frequencies=class_counts)
+        criterion = FrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, class_frequencies=class_counts, normalization_strategy=args.normalization_strategy)
     elif args.criterion == 'cfacwrm':
-        criterion = ConsistentFrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, class_frequencies=class_counts)
+        criterion = ConsistentFrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, class_frequencies=class_counts, normalization_strategy=args.normalization_strategy)
     else:
         raise ValueError(f'Unsupported criterion: {args.criterion}')
     
@@ -415,6 +423,7 @@ def main(args):
             "cutout": args.cutout,
             "sampler": args.sampler,
             "arch": args.arch,
+            "criterion": args.criterion,
             "batch_size": str(args.batch_size),
             "optimizer": args.optimizer,
             "epochs": str(args.epochs),
@@ -473,12 +482,6 @@ def main(args):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
 
-        # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
-        # if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
-        #     current_aggregator = Mean() # Disable aggregator for first 5 epochs
-        # else:
-        #     current_aggregator = aggregator # Use aggregator for the rest of the epochs
-        current_aggregator = aggregator
         # # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
         # if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
         #     current_aggregator = Mean() # Disable aggregator for first 5 epochs
@@ -487,16 +490,16 @@ def main(args):
         current_aggregator = aggregator
         
         # Train
-        train_losses, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, start_epoch)
+        train_class_losses, train_total_loss, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, start_epoch)
         
         # Evaluate
-        test_losses, test_acc, many_acc, medium_acc, few_acc, test_balanced_acc, test_f1, test_per_class_accuracies = evaluate(
+        test_class_losses, test_total_loss, test_acc, many_acc, medium_acc, few_acc, test_balanced_acc, test_f1, test_per_class_accuracies = evaluate(
             model, test_loader, criterion, current_aggregator, device, num_classes, many_classes, medium_classes, few_classes
         )
         
         # Log results
-        logger.info(f'Train Loss: {np.mean(train_losses):.4f}, Train Acc: {train_acc:.2f}%')
-        logger.info(f'Test Loss: {np.mean(test_losses):.4f}, Test Acc: {test_acc:.2f}%, Test Balanced Acc: {test_balanced_acc:.2f}%, Test F1: {test_f1:.2f}%')
+        logger.info(f'Train Loss: {train_total_loss:.4f}, Train Acc: {train_acc:.2f}%')
+        logger.info(f'Test Loss: {test_total_loss:.4f}, Test Acc: {test_acc:.2f}%, Test Balanced Acc: {test_balanced_acc:.2f}%, Test F1: {test_f1:.2f}%')
         
         # Log group-wise accuracies if available
         if many_acc is not None and medium_acc is not None and few_acc is not None:
@@ -505,7 +508,7 @@ def main(args):
         # Calculate hypervolume metrics for multi-objective losses
         if epoch % 20 == 0 or epoch == 1:
             # train_loss_hypervolume = calculate_loss_hypervolume(train_losses)
-            test_loss_hypervolume = calculate_loss_hypervolume(test_losses)
+            test_loss_hypervolume = calculate_loss_hypervolume(test_class_losses)
         
             # Calculate hypervolume metrics for multi-objective per-class accuracies
             # train_accuracy_hypervolume = calculate_accuracy_hypervolume(train_per_class_accuracies)
@@ -514,9 +517,10 @@ def main(args):
         # Wandb logging
         log_dict = {
             'Epoch': epoch,
-            'Train/total_loss': np.mean(train_losses),
+            'Train/total_loss': train_total_loss,
+            'Train/class_avg_losses': np.mean(train_class_losses),
             'Train/accuracy': train_acc,
-            'Test/total_loss': np.mean(test_losses),
+            'Test/total_loss': test_total_loss,
             'Test/accuracy': test_acc,
             'Test/many_accuracy': many_acc,
             'Test/medium_accuracy': medium_acc,
@@ -529,10 +533,10 @@ def main(args):
         }
         
         # Log per-class losses and accuracies
-        for i, l in enumerate(train_losses):
-            log_dict[f'Train/loss_{i}'] = l
-        for i, l in enumerate(test_losses):
-            log_dict[f'Test/loss_{i}'] = l
+        for i, l in enumerate(train_class_losses):
+            log_dict[f'Train/class_loss_{i}'] = l
+        for i, l in enumerate(test_class_losses):
+            log_dict[f'Test/class_loss_{i}'] = l
         
         # Log per-class accuracies
         for i, acc in enumerate(train_per_class_accuracies):
@@ -594,15 +598,15 @@ def main(args):
         'Final/test_many_accuracy': many_acc,
         'Final/test_medium_accuracy': medium_acc,
         'Final/test_few_accuracy': few_acc,
-        'Final/test_loss': np.mean(test_losses),
+        'Final/test_loss': test_total_loss,
         'Final/train_accuracy': train_acc,
-        'Final/train_loss': np.mean(train_losses),
+        'Final/train_loss': train_total_loss,
         'Final/test_loss_hypervolume': test_loss_hypervolume,
         'Final/test_accuracy_hypervolume': test_accuracy_hypervolume
     }
 
     # Log per-class losses and accuracies
-    for i, l in enumerate(test_losses):
+    for i, l in enumerate(test_class_losses):
         final_log[f'Final/test_loss_class_{i}'] = l
         
     # Log per-class accuracies
@@ -648,6 +652,8 @@ if __name__ == '__main__':
     parser.add_argument('--seed', type=int, default=42, help='Random seed')
     parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
                         choices=['cwrm', 'facwrm', 'cfacwrm'])
+    parser.add_argument('--norm_strategy', type=str, default='log_balanced', help='Normalization strategy for FACWRM or CFACWRM', 
+                        choices=['inverse_sqrt', 'inverse', 'balanced', 'effective_numbers', 'log_balanced', 'none'])
     args = parser.parse_args()
 
     main(args)
