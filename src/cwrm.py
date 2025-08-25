@@ -46,7 +46,7 @@ def class_wise_loss_reduction(sample_losses: torch.Tensor, targets: torch.Tensor
     epsilon = 1e-8
     class_wise_losses = torch.where(
         class_counts > 0, 
-        class_loss_sums / (class_counts + epsilon), 
+        class_loss_sums / (class_counts), 
         torch.zeros_like(class_loss_sums)
     )
     
