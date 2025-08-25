@@ -60,8 +60,7 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         outputs = model(inputs)
             
         try:
-            losses, present_class_losses, total_loss, present_class_indices = criterion(outputs, targets, 
-                                                                                        return_present_only=True) # for backward pass and logging
+            losses, present_class_losses, total_loss, present_class_indices = criterion(outputs, targets, return_present_only=True) # for backward pass and logging
         except ValueError as e:
             print(f"Warning: Error computing losses: {e}, skipping batch")
             continue
@@ -474,6 +473,12 @@ def main(args):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
 
+        # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
+        # if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
+        #     current_aggregator = Mean() # Disable aggregator for first 5 epochs
+        # else:
+        #     current_aggregator = aggregator # Use aggregator for the rest of the epochs
+        current_aggregator = aggregator
         # # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
         # if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
         #     current_aggregator = Mean() # Disable aggregator for first 5 epochs
