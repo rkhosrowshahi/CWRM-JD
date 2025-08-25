@@ -40,15 +40,10 @@ def class_wise_loss_reduction(sample_losses: torch.Tensor, targets: torch.Tensor
         
     # Sum losses per class
     class_loss_sums = class_losses_matrix.sum(dim=0)  # [num_classes]
+
+    class_loss_means = class_loss_sums / class_counts
         
-    # Avoid division by zero - use 0 for classes with no samples
-    # Add epsilon for numerical stability
-    epsilon = 1e-12
-    class_wise_losses = torch.where(
-        class_counts > 0, 
-        class_loss_sums / (class_counts + epsilon), 
-        torch.zeros_like(class_loss_sums)
-    )
+    class_wise_losses = torch.where(class_counts > 0, class_loss_means, torch.zeros_like(class_loss_means))
     
     # Get indices of classes that are present in this batch
     present_class_indices = torch.nonzero(class_counts > 0, as_tuple=False).flatten().tolist()

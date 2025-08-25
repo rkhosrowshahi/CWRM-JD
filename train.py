@@ -86,6 +86,8 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
                 else:
                     raise
                 
+        # # Clip gradients to prevent exploding gradients
+        # torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
         optimizer.step()
         
         losses_cpu = losses.detach().cpu()
@@ -464,7 +466,8 @@ def main(args):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
 
-        if epoch < 5 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
+        # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
+        if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
             current_aggregator = Mean() # Disable aggregator for first 5 epochs
         else:
             current_aggregator = aggregator # Use aggregator for the rest of the epochs
