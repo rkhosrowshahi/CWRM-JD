@@ -2,6 +2,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
+from torch.optim.lr_scheduler import ReduceLROnPlateau
 import torchvision
 from collections import Counter
 from .lr_scheduler import WarmupMultiStepLR, WarmupCosineAnnealingLR
@@ -42,6 +43,12 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
                                  milestones=milestones, 
                                  gamma=0.1, 
                                  warmup_epochs=5)
+    elif scheduler_type == 'rop':
+        return ReduceLROnPlateau(optimizer, 
+                                 mode='min', 
+                                 factor=0.1, 
+                                 patience=10, 
+                                 verbose=True)
     elif scheduler_type == 'none':
         return optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lambda epoch: 1.0)
     else:

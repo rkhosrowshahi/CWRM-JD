@@ -18,10 +18,6 @@ import wandb
 import logging
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
-
-# Set environment variables for better CUDA error handling
-os.environ['CUDA_LAUNCH_BLOCKING'] = '1'  # Enable synchronous CUDA error reporting
-os.environ['TORCH_USE_CUDA_DSA'] = '1'    # Enable device-side assertions
 from src.dataset.dataloader import get_dataset
 from src.jd import NUPGrad, PNUPGrad
 from sklearn.metrics import balanced_accuracy_score, f1_score
@@ -29,6 +25,9 @@ from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLos
 from src.utils.utils import *
 from src.utils.sampler import get_sampler
 from torch.utils.data import DataLoader
+# Set environment variables for better CUDA error handling
+# os.environ['CUDA_LAUNCH_BLOCKING'] = '1'  # Enable synchronous CUDA error reporting
+# os.environ['TORCH_USE_CUDA_DSA'] = '1'    # Enable device-side assertions
 
 
 def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch=1):
@@ -62,9 +61,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         # Forward pass
         optimizer.zero_grad()
         outputs = model(inputs)
-        
-        # Clamp outputs to prevent extreme values that could cause numerical instability
-        outputs = torch.clamp(outputs, min=-10.0, max=10.0)
             
         try:
             losses, present_class_losses, total_loss, present_class_indices = criterion(outputs, targets, 
@@ -88,9 +84,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
                 print(f"Warning: No present class losses in batch {batch_idx}, skipping batch")
                 continue
             
-            # Add numerical stability: clamp loss values to prevent extreme gradients
-            present_class_losses = torch.clamp(present_class_losses, min=1e-8, max=100.0)
-            
         # torch.autograd.set_detect_anomaly(True)
         # Compute multi-objective losses and backward pass via torchjd
         if aggregator is None:      
@@ -112,10 +105,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         
         # Update running losses - ensure safe conversion from GPU to CPU
         try:
-            # Synchronize CUDA before tensor operations
-            if device.type == 'cuda':
-                torch.cuda.synchronize()
-            
             losses_cpu = losses.detach().cpu()
             running_losses += losses_cpu.numpy()
         except RuntimeError as e:
@@ -191,7 +180,6 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
         for inputs, targets in test_loader:
             inputs, targets = inputs.to(device), targets.to(device)
             outputs = model(inputs)
-            outputs = torch.clamp(outputs, min=-10.0, max=10.0)
                 
             try:
                 losses = criterion(outputs, targets)
@@ -200,11 +188,7 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
                 continue
             
             # Update test losses with error handling
-            try:
-                # Synchronize CUDA before tensor operations
-                if device.type == 'cuda':
-                    torch.cuda.synchronize()
-                    
+            try: 
                 test_losses += losses
             except RuntimeError as e:
                 print(f"Warning: Error updating test losses: {e}")
@@ -231,10 +215,6 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
             
             # Collect predictions and targets for F1 score with error handling
             try:
-                # Synchronize CUDA before conversion
-                if device.type == 'cuda':
-                    torch.cuda.synchronize()
-                    
                 # Convert to CPU with bounds checking
                 pred_cpu = predicted.cpu().numpy()
                 targets_cpu = targets.cpu().numpy()
@@ -249,17 +229,11 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
                 all_targets.extend(targets_cpu)
             except RuntimeError as e:
                 print(f"Warning: Error converting predictions/targets to CPU: {e}")
-                # Try to recover by clearing CUDA cache
-                if device.type == 'cuda':
-                    torch.cuda.empty_cache()
                 continue
     
     # Average losses with error handling
     test_losses /= len(test_loader)
     try:
-        # Synchronize CUDA before final conversion
-        if device.type == 'cuda':
-            torch.cuda.synchronize()
         test_losses = test_losses.cpu().numpy()
     except RuntimeError as e:
         print(f"Warning: Error converting final test losses to CPU: {e}")
@@ -279,10 +253,6 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
     
     if many_classes is not None and medium_classes is not None and few_classes is not None:
         try:
-            # Synchronize CUDA before conversion
-            if device.type == 'cuda':
-                torch.cuda.synchronize()
-            
             # Convert to CPU
             class_correct_cpu = class_correct.cpu()
             class_total_cpu = class_total.cpu()
@@ -328,7 +298,7 @@ def main(args):
     random.seed(args.seed)
     torch.cuda.manual_seed(args.seed)
     torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = True
+    torch.backends.cudnn.benchmark = False
     
     # Setup logging
     logging.basicConfig(level=logging.INFO)
@@ -354,8 +324,19 @@ def main(args):
     else:
         sampler = get_sampler(args.sampler)(train_dataset)
     
-    train_loader = DataLoader(train_dataset, sampler=sampler, batch_size=args.batch_size, shuffle=sampler is None, num_workers=args.num_workers, pin_memory=True, drop_last=False)
-    test_loader = DataLoader(test_dataset, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers, pin_memory=True, drop_last=False)
+    train_loader = DataLoader(train_dataset, 
+                        sampler=sampler, 
+                        batch_size=args.batch_size, 
+                        shuffle=sampler is None, 
+                        num_workers=args.num_workers, 
+                        pin_memory=True, 
+                        drop_last=False)
+    test_loader = DataLoader(test_dataset, 
+                        batch_size=args.batch_size, 
+                        shuffle=False, 
+                        num_workers=args.num_workers, 
+                        pin_memory=True, 
+                        drop_last=False)
     
     logger.info(f'Dataset: {args.dataset.upper()}')
     logger.info(f'Number of classes: {num_classes}')
