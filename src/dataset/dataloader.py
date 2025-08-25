@@ -657,8 +657,8 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         
     elif dataset_name.lower() == 'cifar100-lt':
         # CIFAR-100-LT (Long-Tail) normalization values (same as CIFAR-100)
-        cifar100_mean = (0.5071, 0.4867, 0.4408)
-        cifar100_std = (0.2675, 0.2565, 0.2761)
+        cifar100_mean = ((0.4914, 0.4822, 0.4465))
+        cifar100_std = (0.2023, 0.1994, 0.2010)
         input_size = 32
         
         transform_list = [
