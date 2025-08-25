@@ -61,19 +61,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         # Forward pass
         optimizer.zero_grad()
         
-        # Check model parameters for numerical stability (but don't reinitialize every time)
-        params_with_issues = []
-        for name, param in model.named_parameters():
-            if not torch.isfinite(param).all():
-                params_with_issues.append(name)
-        
-        if params_with_issues:
-            print(f"Warning: Model parameters contain non-finite values: {len(params_with_issues)} parameters affected")
-            # If more than 50% of parameters are affected, skip this batch entirely
-            if len(params_with_issues) > len(list(model.named_parameters())) * 0.5:
-                print("Too many parameters affected, skipping batch...")
-                continue
-        
         outputs = model(inputs)
             
         try:
@@ -528,13 +515,18 @@ def main(args):
     for epoch in range(start_epoch, args.epochs + 1):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
+
+        if epoch < 30 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad_robust', 'cagrad']:
+            current_aggregator = Mean() # Disable aggregator for first 30 epochs
+        else:
+            current_aggregator = aggregator # Use aggregator for the rest of the epochs
         
         # Train
-        train_losses, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch)
+        train_losses, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, start_epoch)
         
         # Evaluate
         test_losses, test_acc, many_acc, medium_acc, few_acc, test_balanced_acc, test_f1, test_per_class_accuracies = evaluate(
-            model, test_loader, criterion, aggregator, device, num_classes, many_classes, medium_classes, few_classes
+            model, test_loader, criterion, current_aggregator, device, num_classes, many_classes, medium_classes, few_classes
         )
         
         # Log results
