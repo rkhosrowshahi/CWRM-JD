@@ -47,11 +47,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         #     print(f'Class distribution is not balanced, skipping batch {batch_idx} of epoch {epoch}')
         #     continue
         inputs, targets = inputs.to(device), targets.to(device)
-
-        if torch.isnan(inputs).any() or torch.isinf(inputs).any():
-            raise ValueError("NaN or Inf in input data")
-        if torch.isnan(targets).any() or torch.isinf(targets).any():
-            raise ValueError("NaN or Inf in labels")
         
         # print(f'Targets: {targets}')
         # counter = Counter(targets.tolist())
@@ -69,31 +64,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         except ValueError as e:
             print(f"Warning: Error computing losses: {e}, skipping batch")
             continue
-        
-        # Check for numerical stability before backward pass
-        if torch.isnan(total_loss).any() or torch.isinf(total_loss).any():
-            print(f"Warning: NaN or Inf in total_loss at batch {batch_idx}, skipping batch")
-            continue
-            
-        if torch.isnan(present_class_losses).any() or torch.isinf(present_class_losses).any():
-            print(f"Warning: NaN or Inf in present_class_losses at batch {batch_idx}, skipping batch")
-            continue
-        
-        # Check if we have valid losses for TorchJD
-        if aggregator is not None:
-            if len(present_class_losses) == 0:
-                print(f"Warning: No present class losses in batch {batch_idx}, skipping batch")
-                continue
-            
-            # Additional validation for multi-objective aggregation
-            if torch.isnan(present_class_losses).any() or torch.isinf(present_class_losses).any():
-                print(f"Warning: present_class_losses contain non-finite values, skipping batch")
-                continue
-                
-            # Check for extreme values that could cause gramian issues
-            if (present_class_losses > 1000.0).any() or (present_class_losses < 0.0).any():
-                print(f"Warning: present_class_losses contain extreme values: min={present_class_losses.min().item():.6f}, max={present_class_losses.max().item():.6f}, skipping batch")
-                continue
             
         # torch.autograd.set_detect_anomaly(True)
         # Compute multi-objective losses and backward pass via torchjd
@@ -115,18 +85,11 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
                     continue
                 else:
                     raise
-        
-        # Clip gradients to prevent exploding gradients
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
                 
         optimizer.step()
         
-        # Update running losses - ensure safe conversion from GPU to CPU
-        try:
-            losses_cpu = losses.detach().cpu()
-            running_losses += losses_cpu.numpy()
-        except RuntimeError as e:
-            print(f"Warning: Error converting losses to CPU in batch {batch_idx}: {e}")
+        losses_cpu = losses.detach().cpu()
+        running_losses += losses_cpu.numpy()
         
         # Compute accuracy
         _, predicted = outputs.max(1)
@@ -209,12 +172,7 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
                 print(f"Warning: Error computing losses: {e}, skipping batch")
                 continue
             
-            # Update test losses with error handling
-            try: 
-                test_losses += losses
-            except RuntimeError as e:
-                print(f"Warning: Error updating test losses: {e}")
-                continue
+            test_losses += losses
             
             # Compute accuracy
             _, predicted = outputs.max(1)
@@ -236,22 +194,12 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
                     continue
             
             # Collect predictions and targets for F1 score with error handling
-            try:
-                # Convert to CPU with bounds checking
-                pred_cpu = predicted.cpu().numpy()
-                targets_cpu = targets.cpu().numpy()
-                
-                # Additional validation
-                if pred_cpu.max() >= num_classes or pred_cpu.min() < 0:
-                    print(f"Warning: Invalid predictions detected: min={pred_cpu.min()}, max={pred_cpu.max()}")
-                if targets_cpu.max() >= num_classes or targets_cpu.min() < 0:
-                    print(f"Warning: Invalid targets detected: min={targets_cpu.min()}, max={targets_cpu.max()}")
+            # Convert to CPU with bounds checking
+            pred_cpu = predicted.cpu().numpy()
+            targets_cpu = targets.cpu().numpy()
                     
-                all_predictions.extend(pred_cpu)
-                all_targets.extend(targets_cpu)
-            except RuntimeError as e:
-                print(f"Warning: Error converting predictions/targets to CPU: {e}")
-                continue
+            all_predictions.extend(pred_cpu)
+            all_targets.extend(targets_cpu)
     
     # Average losses with error handling
     test_losses /= len(test_loader)
