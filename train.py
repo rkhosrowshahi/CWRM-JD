@@ -66,7 +66,6 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             print(f"Warning: Error computing losses: {e}, skipping batch")
             continue
             
-        # torch.autograd.set_detect_anomaly(True)
         # Compute multi-objective losses and backward pass via torchjd
         if aggregator is None:      
             total_loss.backward() # torch default backward is faster than torchjd backward here only but no difference in results
@@ -343,7 +342,7 @@ def main(args):
     if args.scheduler == 'cosine':
         args.milestones = 'none'
 
-    # class_frequencies = compute_class_frequencies_from_dataset(train_dataset, num_classes)
+
     if args.criterion == 'cwrm':    
         criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
     elif args.criterion == 'facwrm':

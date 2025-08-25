@@ -35,8 +35,6 @@ class WarmupMultiStepLR(torch.optim.lr_scheduler._LRScheduler):
         warmup_factor = 1
         # Adjust for 1-indexed epochs: self.last_epoch starts at -1, so self.last_epoch + 1 gives current epoch
         current_epoch = self.last_epoch + 1
-
-        print(f'current_epoch: {current_epoch}')
         
         if current_epoch <= self.warmup_epochs:
             if self.warmup_method == "constant":

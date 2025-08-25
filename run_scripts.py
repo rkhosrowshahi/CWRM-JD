@@ -5,7 +5,16 @@ import time
 from datetime import datetime
 
 def run_command(command, description=""):
-    """Run a command and handle output/errors"""
+    """
+    Run a command and handle output/errors.
+    
+    Args:
+        command: Shell command to execute
+        description: Description of the command for logging
+        
+    Returns:
+        Return code of the command
+    """
     print(f"\n{'='*60}")
     print(f"Starting: {description}")
     print(f"Command: {command}")

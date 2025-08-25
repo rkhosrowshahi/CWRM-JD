@@ -3,48 +3,7 @@ import torch.nn as nn
 from typing import Tuple, List, Optional, Union
 import numpy as np
 from collections import Counter
-
-
-def class_wise_loss_reduction(sample_losses: torch.Tensor, targets: torch.Tensor, num_classes: int):
-    """
-    Compute class-wise loss for each class using vectorized operations.
-    
-    Args:
-        sample_losses: Per-sample losses [batch_size]
-        targets: Ground truth labels [batch_size]
-        num_classes: Total number of classes
-        
-    Returns:
-        class_wise_losses: Mean loss per class [num_classes]
-        present_class_indices: List of class indices present in batch
-    """
-    device = sample_losses.device
-    
-    # Use vectorized approach for better performance and stability
-    # Create one-hot encoding for targets to enable vectorized operations
-    targets_one_hot = torch.zeros(sample_losses.size(0), num_classes, device=device)
-    targets_one_hot.scatter_(1, targets.unsqueeze(1), 1.0)  # [batch_size, num_classes]
-        
-    # Expand losses to match targets_one_hot shape
-    sample_losses_expanded = sample_losses.unsqueeze(1)  # [batch_size, 1]
-        
-    # Mask losses by class membership
-    class_losses_matrix = targets_one_hot * sample_losses_expanded  # [batch_size, num_classes]
-        
-    # Count samples per class
-    class_counts = targets_one_hot.sum(dim=0)  # [num_classes]
-        
-    # Sum losses per class
-    class_loss_sums = class_losses_matrix.sum(dim=0)  # [num_classes]
-
-    class_loss_means = class_loss_sums / torch.clamp(class_counts, min=1e-8)
-        
-    class_wise_losses = torch.where(class_counts > 0, class_loss_means, torch.zeros_like(class_loss_means))
-        
-    # Get indices of classes that are present in this batch
-    present_class_indices = torch.nonzero(class_counts > 0, as_tuple=False).flatten().tolist()
-
-    return class_wise_losses, present_class_indices
+from .cwrm import class_wise_loss_reduction
 
 
 class FrequencyNormalizedCWRM(nn.Module):

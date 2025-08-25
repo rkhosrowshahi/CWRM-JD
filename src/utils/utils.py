@@ -5,12 +5,24 @@ import torch.optim as optim
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 import torchvision
 from collections import Counter
-from .lr_scheduler import WarmupMultiStepLR, WarmupCosineAnnealingLR
+from .scheduler import WarmupMultiStepLR, WarmupCosineAnnealingLR
 from ..models.resnet import resnet20, resnet32, resnet56
 
 
 
 def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milestones: list, epochs: int):
+    """
+    Create learning rate scheduler based on type.
+    
+    Args:
+        scheduler_type: Type of scheduler ('cosine', 'multistep', etc.)
+        optimizer: PyTorch optimizer
+        milestones: List of milestone epochs for MultiStepLR
+        epochs: Total number of training epochs
+        
+    Returns:
+        Configured learning rate scheduler
+    """
     if scheduler_type == 'cosine':
         return optim.lr_scheduler.CosineAnnealingLR(optimizer, 
                                                      T_max=int(epochs), 
@@ -56,6 +68,19 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
     
 
 def get_optimizer(optimizer_type: str, model: nn.Module, lr: float, momentum: float, weight_decay: float):
+    """
+    Create optimizer based on type.
+    
+    Args:
+        optimizer_type: Type of optimizer ('sgd', 'adam', etc.)
+        model: PyTorch model
+        lr: Learning rate
+        momentum: Momentum factor for SGD
+        weight_decay: Weight decay factor
+        
+    Returns:
+        Configured optimizer
+    """
     if optimizer_type == 'sgd':
         optimizer = optim.SGD(model.parameters(), lr=lr, momentum=momentum, weight_decay=weight_decay)
     elif optimizer_type == 'adam':
@@ -69,12 +94,23 @@ def get_optimizer(optimizer_type: str, model: nn.Module, lr: float, momentum: fl
     return optimizer
 
 def create_model(type: str, num_classes: int, input_size: int, pretrained: bool):
-    """Create ResNet-18 model for CIFAR classification."""
+    """
+    Create ResNet model for classification.
+    
+    Args:
+        type: Model architecture type ('resnet18', 'resnet50', etc.)
+        num_classes: Number of output classes
+        input_size: Input image size (32 for CIFAR, 224 for ImageNet)
+        pretrained: Whether to use pretrained weights
+        
+    Returns:
+        Configured PyTorch model
+    """
     init_weights = "DEFAULT" if pretrained else None
-    print(f"Initializing {type} model with weights: {init_weights}")
+    # Initialize model with appropriate weights
     if type == 'resnet18':
         model = torchvision.models.resnet18(weights=init_weights)
-        # model = torchvision.models.resnet18()
+
     elif type == 'resnet20':
         model = resnet20(weights=init_weights)
     elif type == 'resnet32':
@@ -229,7 +265,16 @@ def calculate_accuracy_hypervolume(accuracies, ref_point=1.1):
         
 
 def get_class_sample_counts(dataset, num_classes):
-    """Get the number of samples per class in the dataset."""
+    """
+    Get the number of samples per class in the dataset.
+    
+    Args:
+        dataset: PyTorch dataset
+        num_classes: Total number of classes
+        
+    Returns:
+        List of sample counts per class
+    """
     # For long-tail datasets, try to get the stored samples_per_class
     if hasattr(dataset, '_create_imbalanced_indices'):
         # This is a long-tail dataset, we need to count actual samples
@@ -262,7 +307,15 @@ def get_class_sample_counts(dataset, num_classes):
         return class_counts
 
 def categorize_classes_by_sample_count(class_counts):
-    """Categorize classes into Many (>100), Medium (20-100), Few (<20) based on sample counts."""
+    """
+    Categorize classes into Many (>100), Medium (20-100), Few (<20) based on sample counts.
+    
+    Args:
+        class_counts: List of sample counts per class
+        
+    Returns:
+        Tuple of (many_classes, medium_classes, few_classes) lists containing class indices
+    """
     many_classes = []
     medium_classes = []
     few_classes = []
