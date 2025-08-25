@@ -464,8 +464,8 @@ def main(args):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
 
-        if epoch < 30 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad_robust', 'cagrad']:
-            current_aggregator = Mean() # Disable aggregator for first 30 epochs
+        if epoch < 5 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
+            current_aggregator = Mean() # Disable aggregator for first 5 epochs
         else:
             current_aggregator = aggregator # Use aggregator for the rest of the epochs
         
