@@ -680,8 +680,11 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
 
         # Create long-tailed CIFAR-100 datasets
         # Train set: long-tailed, Test set: original balanced
-        train_dataset = IMBALANCECIFAR100(
-            root=data_dir, train=True, download=True, transform=transform_train, imb_type='exp', imb_factor=1/imbalance_factor
+        # train_dataset = IMBALANCECIFAR100(
+        #     root=data_dir, train=True, download=True, transform=transform_train, imb_type='exp', imb_factor=1/imbalance_factor
+        # )
+        train_dataset = CIFAR100LTDataset(
+            root=data_dir, train=True, transform=transform_train, imbalance_factor=imbalance_factor
         )
         test_dataset = torchvision.datasets.CIFAR100(
             root=data_dir, train=False, download=True, transform=transform_test
