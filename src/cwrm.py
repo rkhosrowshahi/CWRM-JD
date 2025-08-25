@@ -41,7 +41,7 @@ def class_wise_loss_reduction(sample_losses: torch.Tensor, targets: torch.Tensor
     # Sum losses per class
     class_loss_sums = class_losses_matrix.sum(dim=0)  # [num_classes]
 
-    class_loss_means = class_loss_sums / class_counts
+    class_loss_means = class_loss_sums / torch.clamp(class_counts, min=1e-8)
         
     class_wise_losses = torch.where(class_counts > 0, class_loss_means, torch.zeros_like(class_loss_means))
     
