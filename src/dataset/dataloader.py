@@ -10,6 +10,7 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 from PIL import Image
 from .autoaug import CIFAR10Policy, Cutout
+from .imbalance_cifar import IMBALANCECIFAR10, IMBALANCECIFAR100
 
 
 class BaseSnakeDataset(Dataset):
@@ -615,8 +616,8 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         
         # Create long-tailed CIFAR-10 datasets
         # Train set: long-tailed, Test set: original balanced
-        train_dataset = CIFAR10LTDataset(
-            root=data_dir, train=True, transform=transform_train, imbalance_factor=imbalance_factor
+        train_dataset = IMBALANCECIFAR10(
+            root=data_dir, train=True, download=True, transform=transform_train, imb_type='exp', imb_factor=1/imbalance_factor
         )
         test_dataset = torchvision.datasets.CIFAR10(
             root=data_dir, train=False, download=True, transform=transform_test
@@ -679,8 +680,8 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
 
         # Create long-tailed CIFAR-100 datasets
         # Train set: long-tailed, Test set: original balanced
-        train_dataset = CIFAR100LTDataset(
-            root=data_dir, train=True, transform=transform_train, imbalance_factor=imbalance_factor
+        train_dataset = IMBALANCECIFAR100(
+            root=data_dir, train=True, download=True, transform=transform_train, imb_type='exp', imb_factor=1/imbalance_factor
         )
         test_dataset = torchvision.datasets.CIFAR100(
             root=data_dir, train=False, download=True, transform=transform_test

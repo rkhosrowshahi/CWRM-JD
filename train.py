@@ -19,7 +19,7 @@ import logging
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
 from src.dataset.dataloader import get_dataset
-from src.jd import NUPGrad, PNUPGrad
+from src.jd import NUPGrad, PNUPGrad, RobustAlignedMTL, AdaptiveAlignedMTL
 from sklearn.metrics import balanced_accuracy_score, f1_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from src.utils.utils import *
@@ -91,10 +91,16 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         else:
             try:
                 backward(present_class_losses, aggregator=aggregator) # torchjd backward for multi-losses
-            except RuntimeError as e:
-                if "nan" in str(e).lower() or "inf" in str(e).lower():
+            except (RuntimeError, torch._C._LinAlgError) as e:
+                error_msg = str(e).lower()
+                if ("nan" in error_msg or "inf" in error_msg or 
+                    "failed to converge" in error_msg or 
+                    "ill-conditioned" in error_msg or
+                    "repeated eigenvalues" in error_msg):
                     print(f"Warning: Numerical instability in backward pass at batch {batch_idx}, skipping batch")
+                    print(f"Error: {e}")
                     print(f"Loss values: {present_class_losses}")
+                    print(f"Loss magnitudes: min={present_class_losses.min().item():.6f}, max={present_class_losses.max().item():.6f}")
                     continue
                 else:
                     raise
@@ -145,6 +151,10 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             # Add individual losses
             for i, loss in enumerate(losses):
                 log_dict[f'Train/batch_loss_{i+1}'] = loss.item()
+            
+            # Log aggregator statistics if using robust aggregators
+            if hasattr(aggregator, 'get_failure_rate'):
+                log_dict['Train/aggregator_failure_rate'] = aggregator.get_failure_rate()
             
             wandb.log(log_dict)
     
@@ -376,6 +386,23 @@ def main(args):
             aggregator = PCGrad()
         elif args.agg == 'amtl':
             aggregator = AlignedMTL()
+        elif args.agg == 'amtl_robust':
+            # Use a more robust version of AlignedMTL with error handling
+            aggregator = RobustAlignedMTL(
+                reg_eps=1e-6,
+                fallback_to_mean=True,
+                use_double_precision=False,
+                verbose=True
+            )
+        elif args.agg == 'amtl_adaptive':
+            # Use an adaptive version of AlignedMTL that adjusts regularization
+            aggregator = AdaptiveAlignedMTL(
+                base_reg_eps=1e-6,
+                max_reg_eps=1e-3,
+                condition_threshold=1e12,
+                fallback_to_mean=True,
+                verbose=True
+            )
         elif args.agg == 'nashmtl':
             aggregator = NashMTL(n_tasks=num_classes, 
                                  max_norm=1.0, 
@@ -521,6 +548,12 @@ def main(args):
         for i, acc in enumerate(test_per_class_accuracies):
             log_dict[f'Test/class_accuracy_{i}'] = acc
         
+        # Log aggregator performance metrics at end of epoch
+        if hasattr(aggregator, 'get_failure_rate'):
+            failure_rate = aggregator.get_failure_rate()
+            log_dict['Train/epoch_aggregator_failure_rate'] = failure_rate
+            logger.info(f'Aggregator failure rate this epoch: {failure_rate:.4f}')
+        
         wandb.log(log_dict)
         
         # Save checkpoint
@@ -604,7 +637,7 @@ if __name__ == '__main__':
                                  'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'])
     parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
     parser.add_argument('--agg', type=str, default=None, help='Aggregator name', 
-                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
+                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'amtl_robust', 'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
     parser.add_argument('--optimizer', type=str, default='adam', help='Optimizer name', 
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
