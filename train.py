@@ -342,7 +342,8 @@ def main(args):
     if args.scheduler == 'cosine':
         args.milestones = 'none'
 
-
+    # Setup criterion
+    criterion = None
     if args.criterion == 'cwrm':    
         criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
     elif args.criterion == 'facwrm':
@@ -353,6 +354,9 @@ def main(args):
                                                       class_frequencies=class_counts, normalization_strategy=args.norm_strategy)
     else:
         raise ValueError(f'Unsupported criterion: {args.criterion}')
+
+    # Setup evaluation criterion for test set
+    eval_criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
     
     if args.agg is None or args.agg == 'none':
         aggregator = None
@@ -496,7 +500,7 @@ def main(args):
         
         # Evaluate
         test_class_losses, test_total_loss, test_acc, many_acc, medium_acc, few_acc, test_balanced_acc, test_f1, test_per_class_accuracies = evaluate(
-            model, test_loader, criterion, current_aggregator, device, num_classes, many_classes, medium_classes, few_classes
+            model, test_loader, eval_criterion, current_aggregator, device, num_classes, many_classes, medium_classes, few_classes
         )
         
         # Log results
@@ -523,6 +527,7 @@ def main(args):
             'Train/class_avg_losses': np.mean(train_class_losses),
             'Train/accuracy': train_acc,
             'Test/total_loss': test_total_loss,
+            'Test/class_avg_losses': np.mean(test_class_losses),
             'Test/accuracy': test_acc,
             'Test/many_accuracy': many_acc,
             'Test/medium_accuracy': medium_acc,
@@ -601,10 +606,15 @@ def main(args):
         'Final/test_medium_accuracy': medium_acc,
         'Final/test_few_accuracy': few_acc,
         'Final/test_loss': test_total_loss,
+        'Final/test_class_avg_losses': np.mean(test_class_losses),
         'Final/train_accuracy': train_acc,
         'Final/train_loss': train_total_loss,
+        'Final/train_class_avg_losses': np.mean(train_class_losses),
         'Final/test_loss_hypervolume': test_loss_hypervolume,
-        'Final/test_accuracy_hypervolume': test_accuracy_hypervolume
+        'Final/test_accuracy_hypervolume': test_accuracy_hypervolume,
+        'Final/many_accuracy': many_acc,
+        'Final/medium_accuracy': medium_acc,
+        'Final/few_accuracy': few_acc,
     }
 
     # Log per-class losses and accuracies
