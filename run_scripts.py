@@ -53,7 +53,8 @@ def main(args):
         'wd': args.wd,
         'num_workers': args.num_workers,
         'criterion': args.criterion,
-        'norm_strategy': args.norm_strategy
+        'norm_strategy': args.norm_strategy,
+        'sampler_milestones': args.sampler_milestones
     }
     
     # Define aggregators to test
@@ -66,7 +67,7 @@ def main(args):
                 f"--imb_factor {config['imb_factor']} "
                 f"--arch {config['arch']} --batch_size {config['batch_size']} "
                 f"--pretrained --lr {config['lr']} --optimizer {config['optimizer']} "
-                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} "
+                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --sampler_milestones {config['sampler_milestones']} "
                 f"--scheduler {config['scheduler']} --wd {config['wd']} --num_workers {config['num_workers']} "
                 f"--criterion {config['criterion']} --norm_strategy {config['norm_strategy']}")
                 
@@ -116,7 +117,8 @@ if __name__ == "__main__":
     parser.add_argument('--dataset', type=str, default='cifar10-lt', help='Dataset to use')
     parser.add_argument('--imb_factor', type=int, default=50, help='Imbalance factor')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc'])
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive'])
+    parser.add_argument('--sampler_milestones', type=str, default='50,100', help='Milestones for sampler')
     parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", 
                         help='The list of aggregator names, separated by commas')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
@@ -124,7 +126,7 @@ if __name__ == "__main__":
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
-                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep'])
+                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep', 'warmup_poly', 'warmup_ier'])
     parser.add_argument('--start_idx', type=int, default=0, help='Start seed index for random number generator')
     parser.add_argument('--wd', type=float, default=5e-4, help='Weight decay')
     parser.add_argument('--num_workers', type=int, default=4, help='Number of workers')

@@ -2,7 +2,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
-from torch.optim.lr_scheduler import ReduceLROnPlateau
+from torch.optim.lr_scheduler import LambdaLR, ReduceLROnPlateau, SequentialLR
 import torchvision
 from collections import Counter
 from .scheduler import WarmupMultiStepLR, WarmupCosineAnnealingLR
@@ -24,8 +24,9 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
         Configured learning rate scheduler
     """
     if scheduler_type == 'cosine':
+        T_max = int(epochs * 0.8)
         return optim.lr_scheduler.CosineAnnealingLR(optimizer, 
-                                                     T_max=int(epochs), 
+                                                     T_max=T_max, 
                                                      eta_min=optimizer.param_groups[0]['lr'] * 1e-2)
     elif scheduler_type == 'cosine_warmrestarts':
         return optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer, 
@@ -33,15 +34,17 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
                                                               T_mult=1,
                                                               eta_min=optimizer.param_groups[0]['lr'] * 1e-2)
     elif scheduler_type == 'warmup10_cosine':
+        T_max = int(epochs * 0.8)
         return WarmupCosineAnnealingLR(optimizer, 
-                                       T_max=int(epochs), 
+                                       T_max=T_max, 
                                        eta_min=optimizer.param_groups[0]['lr'] * 1e-2,
                                        warmup_epochs=10,
                                        warmup_factor=1.0/3,
                                        warmup_method="linear")
     elif scheduler_type == 'warmup20_cosine':
+        T_max = int(epochs * 0.8)
         return WarmupCosineAnnealingLR(optimizer, 
-                                       T_max=int(epochs), 
+                                       T_max=T_max, 
                                        eta_min=optimizer.param_groups[0]['lr'] * 1e-2,
                                        warmup_epochs=20,
                                        warmup_factor=1.0/3,
@@ -55,12 +58,49 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
                                  milestones=milestones, 
                                  gamma=0.1, 
                                  warmup_epochs=5)
-    elif scheduler_type == 'rop':
-        return ReduceLROnPlateau(optimizer, 
-                                 mode='min', 
-                                 factor=0.1, 
-                                 patience=10, 
-                                 verbose=True)
+    elif scheduler_type == 'warmup_poly': # Polynomial decay
+        # Phase 1: Linear Warm-up
+        warmup_epochs = 5
+        warmup_scheduler = LambdaLR(
+            optimizer,
+            lr_lambda=lambda epoch: (epoch + 1) / warmup_epochs
+        )
+        
+        T_max = int(epochs * 0.8)
+        # Phase 2: Polynomial decay
+        decay_scheduler = optim.lr_scheduler.PolynomialLR(
+            optimizer,
+            total_iters=T_max * 2,
+            power=5
+        )
+
+        return SequentialLR(
+            optimizer,
+            schedulers=[warmup_scheduler, decay_scheduler],
+            milestones=[warmup_epochs]
+        )
+    elif scheduler_type == 'warmup_ier': # Inverse Exponential Ramp
+        # Phase 1: Linear Warm-up
+        warmup_epochs = 5
+        warmup_scheduler = LambdaLR(
+            optimizer,
+            lr_lambda=lambda epoch: (epoch + 1) / warmup_epochs
+        )
+        
+        T_max = int(epochs * 0.8)
+        def reverse_exp_decay(x, T_max):
+            return 1 - 10 ** (-4 * (1 - x / T_max))
+        # Phase 2: Polynomial decay
+        decay_scheduler = optim.lr_scheduler.LambdaLR(
+            optimizer,
+            lr_lambda=lambda epoch: reverse_exp_decay(epoch, T_max)
+        )
+
+        return SequentialLR(
+            optimizer,
+            schedulers=[warmup_scheduler, decay_scheduler],
+            milestones=[warmup_epochs]
+        )
     elif scheduler_type == 'none':
         return optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lambda epoch: 1.0)
     else:

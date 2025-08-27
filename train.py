@@ -299,7 +299,7 @@ def main(args):
     if args.sampler == 'none' or args.sampler is None:
         sampler = None
     else:
-        sampler = get_sampler(args.sampler)(train_dataset)
+        sampler = get_sampler(args.sampler)(train_dataset, milestones=list(map(int, args.sampler_milestones.split(','))))
     
     train_loader = DataLoader(train_dataset, 
                         sampler=sampler, 
@@ -341,7 +341,6 @@ def main(args):
     scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=list(map(int, args.milestones.split(','))), epochs=int(args.epochs))
     if args.scheduler == 'cosine':
         args.milestones = 'none'
-
     # Setup criterion
     criterion = None
     if args.criterion == 'cwrm':    
@@ -427,6 +426,7 @@ def main(args):
             "autoaug": args.autoaug,
             "cutout": args.cutout,
             "sampler": args.sampler,
+            "sampler_milestones": args.sampler_milestones,
             "arch": args.arch,
             "criterion": args.criterion,
             "norm_strategy": args.norm_strategy,
@@ -487,6 +487,17 @@ def main(args):
     for epoch in range(start_epoch, args.epochs + 1):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
+
+        if args.sampler == 'progressive':
+            sampler.set_epoch(epoch)
+
+            train_loader = DataLoader(train_dataset, 
+                        sampler=sampler, 
+                        batch_size=args.batch_size, 
+                        shuffle=False, 
+                        num_workers=args.num_workers, 
+                        pin_memory=False, 
+                        drop_last=False)
 
         # # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
         # if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
@@ -585,9 +596,10 @@ def main(args):
             logger.info(f'New best accuracy: {best_acc:.2f}%')
 
         # Update scheduler
-        if args.scheduler == 'cosine' and epoch <= int(args.epochs * 0.8):
+        
+        if 'multistep' in args.scheduler:
             scheduler.step()
-        elif args.scheduler != 'cosine':
+        elif epoch <= int(args.epochs * 0.8):
             scheduler.step()
         else:
             pass
@@ -636,7 +648,8 @@ if __name__ == '__main__':
                                                         'snake', 'snake12', 'inat-lt', 'places-lt', 'imagenet-lt'], 
                        default='cifar10', help='Dataset to use')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc'])
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive'])
+    parser.add_argument('--sampler_milestones', type=str, default='50,100', help='Milestones for sampler')
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
     parser.add_argument('--imb_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
@@ -649,7 +662,7 @@ if __name__ == '__main__':
     parser.add_argument('--optimizer', type=str, default='adam', help='Optimizer name', 
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
-                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep'])
+                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep', 'warmup_poly', 'warmup_ier'])
     parser.add_argument('--milestones', type=str, default='160,180', help='Milestones for scheduler')
     parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
     parser.add_argument('--epochs', type=int, default=200, help='Number of epochs')

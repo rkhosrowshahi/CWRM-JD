@@ -244,6 +244,138 @@ class ClassAwareSampler(torch.utils.data.sampler.Sampler):
     
     def __len__ (self):
         return self.num_samples
+
+class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
+    """
+    A sampler that progressively introduces classes during training:
+    - Epochs 0-99: Use classes [0, M/3]
+    - Epochs 100-199: Use classes [0, 2M/3] 
+    - Epochs 200+: Use all classes [0, M]
+    """
+    def __init__(self, dataset, indices=None, num_samples=None, current_epoch=0, milestones=[50, 100]):
+        # if indices is not provided, all elements in the dataset will be considered
+        self.indices = list(range(len(dataset))) if indices is None else indices
+        
+        # if num_samples is not provided, draw `len(indices)` samples in each iteration
+        self.num_samples = len(self.indices) if num_samples is None else num_samples
+        
+        # Get all unique classes and sort them
+        self.all_classes = sorted(np.unique(dataset.targets).astype(int))
+        self.total_classes = len(self.all_classes)
+        self.dataset = dataset
+        self.current_epoch = current_epoch
+        self.milestones = milestones
+        # Build class to indices mapping
+        self.class_to_indices = {}
+        for idx in self.indices:
+            label = self._get_label(dataset, idx)
+            if label not in self.class_to_indices:
+                self.class_to_indices[label] = []
+            self.class_to_indices[label].append(idx)
+        
+        # Count samples per class
+        self.class_counts = {}
+        for class_idx in self.all_classes:
+            self.class_counts[class_idx] = len(self.class_to_indices.get(class_idx, []))
+
+        # # Use np.linspace to partition the number of classes into 2 thresholds (3 segments)
+        # self.class_thresholds = [int(x) for x in np.linspace(0, self.total_classes-1, 3)[1:]]
+        # # Use exponential spacing for class thresholds
+        # # For 3 stages, thresholds at exp(linspace(0, log(N), 3)), rounded and clipped
+        # exp_thresholds = np.exp(np.linspace(0, np.log(self.total_classes), 3))[1:]
+        # self.class_thresholds = [int(np.clip(np.round(x), 1, self.total_classes)) for x in exp_thresholds]
+        self.class_thresholds = [self.total_classes // 3, (2 * self.total_classes // 3) + 1] # 3 stage partition (few, medium, many) between 0 and total_classes with equal intervals and not adaptive based on class counts
+        print(f'Sampler class partition stages: {self.class_thresholds}')
+
+        self._update_weights()
+    
+    def set_epoch(self, epoch):
+        """Update the current epoch and recalculate weights"""
+        self.current_epoch = epoch
+        self._update_weights()
+
+    def _get_active_classes(self):
+        """Determine which classes should be active based on current epoch"""
+        # Use binary search approach with precomputed phase indices
+        phase_idx = sum(self.current_epoch >= milestone for milestone in self.milestones)
+        
+        if phase_idx >= len(self.class_thresholds):
+            # Phase 3: Use all classes
+            return self.all_classes
+        
+        # Phase 1 or 2: Use subset of classes
+        num_active = max(1, self.class_thresholds[phase_idx])
+        return self.all_classes[:num_active]
+    
+    def _update_weights(self):
+        """Update sampling weights based on active classes"""
+        active_classes = self._get_active_classes()
+        
+        print(f"Epoch {self.current_epoch}: Using classes {active_classes[0]} to {active_classes[-1]} "
+              f"({len(active_classes)}/{self.total_classes} classes)")
+        
+        # Calculate weights only for active classes
+        active_class_counts = []
+        self.active_indices = []
+        
+        for class_idx in active_classes:
+            if class_idx in self.class_to_indices:
+                class_indices = self.class_to_indices[class_idx]
+                self.active_indices.extend(class_indices)
+                active_class_counts.append(len(class_indices))
+        
+        # Calculate log weights for active classes
+        active_class_counts = np.array(active_class_counts)
+        beta_a = 0.9999
+        beta_b = 1e-5     
+        delta = np.log(np.array(active_class_counts).astype(np.float32))
+        delta = delta.max()-delta
+        delta = (delta - delta.min())/(delta.max() - delta.min())   
+        beta = beta_a + beta_b*delta
+        
+        effective_num = 1.0 - np.power(beta, active_class_counts)
+        per_cls_weights = (1.0 - beta) / np.array(effective_num)#这个就是文章里的ρ
+        
+        # Create mapping from class index to weight
+        class_weight_map = {}
+        for i, class_idx in enumerate(active_classes):
+            class_weight_map[class_idx] = per_cls_weights[i]
+        
+        # Assign weights to samples
+        weights = []
+        sample_indices = []
+        
+        for idx in self.active_indices:
+            label = self._get_label(self.dataset, idx)
+            weights.append(class_weight_map[label])
+            sample_indices.append(idx)
+        
+        self.sample_indices = sample_indices
+        self.weights = torch.DoubleTensor(weights)
+        
+        print(f"Active classes: {active_classes}")
+        print(f"Class counts: {[self.class_counts[c] for c in active_classes]}")
+        print(f"Per-class weights: {per_cls_weights}")
+        print(f"Total active samples: {len(self.active_indices)}")
+    
+    def _get_label(self, dataset, idx):
+        return dataset.targets[idx]
+    
+    def __iter__(self):
+        # Sample from active indices with replacement
+        num_samples_to_draw = min(self.num_samples, len(self.sample_indices))
+        sampled_positions = torch.multinomial(
+            self.weights, 
+            num_samples_to_draw, 
+            replacement=True
+        ).tolist()
+        
+        # Map positions back to actual dataset indices
+        sampled_indices = [self.sample_indices[pos] for pos in sampled_positions]
+        return iter(sampled_indices)
+    
+    def __len__(self):
+        return min(self.num_samples, len(self.active_indices))
     
 def get_sampler(sampler_name):
     if sampler_name == 'ib':
@@ -256,5 +388,7 @@ def get_sampler(sampler_name):
         return CBEffectNumSampler
     elif sampler_name == 'cbc':
         return CBConditionalSampler
+    elif sampler_name == 'progressive':
+        return ProgressiveClassSampler
     else:
         return None
