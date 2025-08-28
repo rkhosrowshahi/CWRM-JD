@@ -56,7 +56,7 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
     elif scheduler_type == 'warmup_multistep':
         return WarmupMultiStepLR(optimizer, 
                                  milestones=milestones, 
-                                 gamma=0.5, 
+                                 gamma=0.1, 
                                  warmup_epochs=5)
     elif scheduler_type == 'warmup_poly': # Polynomial decay
         # Phase 1: Linear Warm-up
