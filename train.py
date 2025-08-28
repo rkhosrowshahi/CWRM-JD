@@ -506,8 +506,8 @@ def main(args):
         # else:
         #     current_aggregator = aggregator # Use aggregator for the rest of the epochs
         
-        if epoch == lr_milestones[0]:
-            current_aggregator = None # Disable aggregator after first milestone
+        # if epoch == lr_milestones[0]:
+        #     current_aggregator = None # Disable aggregator after first milestone
         
         # Train
         train_class_losses, train_total_loss, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, start_epoch)

@@ -273,7 +273,9 @@ class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
                 self.class_to_indices[label] = []
             self.class_to_indices[label].append(idx)
 
-        self.beta = 0.5
+        self.beta = 1.0
+        self.beta_max = 0.9999
+        self.beta_min = 1e-5
         
         # Count samples per class
         self.class_counts = {}
@@ -328,9 +330,25 @@ class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
         
         # Calculate log weights for active classes
         active_class_counts = np.array(active_class_counts)
+
+        per_cls_weights = 1.0 / active_class_counts
+        per_cls_weights = per_cls_weights / per_cls_weights.sum() * len(active_classes)
+        print(f'per_cls_weights with inverse frequency: {per_cls_weights}')
+        
+        max_count = active_class_counts.max()
+        min_count = active_class_counts.min()
+        imbalance_ratio = max_count / min_count
+        
+        # Use a sigmoid-like function to map imbalance ratio to beta
+        # High imbalance ratio -> lower beta (stronger balancing)
+        # Low imbalance ratio -> higher beta (weaker balancing)
+        log_ratio = np.log(imbalance_ratio + 1e-10)  # Avoid log(0)
+        normalized_ratio = 1 / (1 + np.exp(-log_ratio))  # Sigmoid-like scaling
+        beta = self.beta_max - (self.beta_max - self.beta_min) * normalized_ratio
         # Compute inverse frequencies and apply logarithmic scaling
         inverse_freq = 1.0 / active_class_counts
-        per_cls_weights = np.log1p(inverse_freq / inverse_freq.min() * self.beta)
+        per_cls_weights = np.log1p(inverse_freq / inverse_freq.min() * beta)
+        # per_cls_weights = inverse_freq / inverse_freq.sum() * len(active_classes)
         
         # Create mapping from class index to weight
         class_weight_map = {}
