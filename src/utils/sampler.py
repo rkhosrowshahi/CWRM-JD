@@ -272,6 +272,8 @@ class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
             if label not in self.class_to_indices:
                 self.class_to_indices[label] = []
             self.class_to_indices[label].append(idx)
+
+        self.beta = 0.5
         
         # Count samples per class
         self.class_counts = {}
@@ -284,7 +286,7 @@ class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
         # # For 3 stages, thresholds at exp(linspace(0, log(N), 3)), rounded and clipped
         # exp_thresholds = np.exp(np.linspace(0, np.log(self.total_classes), 3))[1:]
         # self.class_thresholds = [int(np.clip(np.round(x), 1, self.total_classes)) for x in exp_thresholds]
-        self.class_thresholds = [self.total_classes // 3, (2 * self.total_classes // 3) + 1] # 3 stage partition (few, medium, many) between 0 and total_classes with equal intervals and not adaptive based on class counts
+        self.class_thresholds = [self.total_classes // 3, (2 * self.total_classes // 3)] # 3 stage partition (few, medium, many) between 0 and total_classes with equal intervals and not adaptive based on class counts
         print(f'Sampler class partition stages: {self.class_thresholds}')
 
         self._update_weights()
@@ -326,15 +328,9 @@ class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
         
         # Calculate log weights for active classes
         active_class_counts = np.array(active_class_counts)
-        beta_a = 0.9999
-        beta_b = 1e-5     
-        delta = np.log(np.array(active_class_counts).astype(np.float32))
-        delta = delta.max()-delta
-        delta = (delta - delta.min())/(delta.max() - delta.min())   
-        beta = beta_a + beta_b*delta
-        
-        effective_num = 1.0 - np.power(beta, active_class_counts)
-        per_cls_weights = (1.0 - beta) / np.array(effective_num)#这个就是文章里的ρ
+        # Compute inverse frequencies and apply logarithmic scaling
+        inverse_freq = 1.0 / active_class_counts
+        per_cls_weights = np.log1p(inverse_freq / inverse_freq.min() * self.beta)
         
         # Create mapping from class index to weight
         class_weight_map = {}

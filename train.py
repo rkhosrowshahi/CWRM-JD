@@ -338,7 +338,8 @@ def main(args):
     # Setup optimizer and scheduler
     optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, momentum=args.momentum, weight_decay=args.wd)
     
-    scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=list(map(int, args.milestones.split(','))), epochs=int(args.epochs))
+    lr_milestones = list(map(int, args.milestones.split(',')))
+    scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=lr_milestones, epochs=int(args.epochs))
     if args.scheduler == 'cosine':
         args.milestones = 'none'
     # Setup criterion
@@ -483,7 +484,7 @@ def main(args):
     # Training loop
     logger.info('Starting training...')
     start_time = time.time()
-    
+    current_aggregator = aggregator
     for epoch in range(start_epoch, args.epochs + 1):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
@@ -504,7 +505,9 @@ def main(args):
         #     current_aggregator = Mean() # Disable aggregator for first 5 epochs
         # else:
         #     current_aggregator = aggregator # Use aggregator for the rest of the epochs
-        current_aggregator = aggregator
+        
+        if epoch == lr_milestones[0]:
+            current_aggregator = None # Disable aggregator after first milestone
         
         # Train
         train_class_losses, train_total_loss, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, start_epoch)
