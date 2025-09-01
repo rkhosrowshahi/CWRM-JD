@@ -6,7 +6,7 @@ from torch.optim.lr_scheduler import LambdaLR, ReduceLROnPlateau, SequentialLR
 import torchvision
 from collections import Counter
 from .scheduler import WarmupMultiStepLR, WarmupCosineAnnealingLR
-from ..models.resnet import resnet20, resnet32, resnet56
+from ..models.resnet import BCLModel, resnet20, resnet32, resnet56
 
 
 
@@ -146,21 +146,26 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
     Returns:
         Configured PyTorch model
     """
-    init_weights = "DEFAULT" if pretrained else None
+    init_weights = None
     # Initialize model with appropriate weights
     if type == 'resnet18':
         model = torchvision.models.resnet18(weights=init_weights)
-
     elif type == 'resnet20':
         model = resnet20(weights=init_weights)
+        model.fc = nn.Linear(64, num_classes)
     elif type == 'resnet32':
         model = resnet32(weights=init_weights)
+        model.fc = nn.Linear(64, num_classes)
+    elif type == 'resnet32_bcl':
+        feat_dim = int(np.power(2, np.ceil(np.log2(num_classes))))
+        model = BCLModel(name='resnet32', num_classes=num_classes, head='mlp', use_norm=True, feat_dim=feat_dim)
     elif type == 'resnet34':
         model = torchvision.models.resnet34(weights=init_weights)
     elif type == 'resnet50':
         model = torchvision.models.resnet50(weights=init_weights)
     elif type == 'resnet56':
         model = resnet56(weights=init_weights)
+        model.fc = nn.Linear(64, num_classes)
     elif type == 'resnet101':
         model = torchvision.models.resnet101(weights=init_weights)
     elif type == 'resnet152':
@@ -180,15 +185,10 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
         if type in ['resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 'resnext50_32x4d', 'resnext101_32x4d', 'resnext101_64x4d']:
             model.conv1 = nn.Conv2d(3, 64, kernel_size=3, stride=1, padding=1, bias=False)
             model.maxpool = nn.Identity()  # Remove maxpool for CIFAR
-    elif input_size == 224:
-        # Keep original configuration for larger images (like 224x224 for snake dataset)
-        # The model already has the correct configuration for ImageNet-sized inputs
-        pass
+             # Modify final layer for number of classes
+            model.fc = nn.Linear(model.fc.in_features, num_classes)
     else:
         raise ValueError(f'Unsupported input size: {input_size}, only 32 or 224 are supported')
-    
-    # Modify final layer for number of classes
-    model.fc = nn.Linear(model.fc.in_features, num_classes)
     
     return model
 

@@ -41,7 +41,7 @@ def main(args):
     config = {
         'dataset': args.dataset,
         'imb_factor': args.imb_factor,
-        'arch': 'resnet32',
+        'arch': args.arch,
         'batch_size': 256,
         'optimizer': 'sgd',
         'lr': args.lr,
@@ -54,7 +54,10 @@ def main(args):
         'num_workers': args.num_workers,
         'criterion': args.criterion,
         'norm_strategy': args.norm_strategy,
-        'sampler_milestones': args.sampler_milestones
+        'sampler_milestones': args.sampler_milestones,
+        'classes_per_stage': args.classes_per_stage,
+        'initial_classes': args.initial_classes,
+        'min_epochs_per_stage': args.min_epochs_per_stage
     }
     
     # Define aggregators to test
@@ -65,9 +68,10 @@ def main(args):
     # Build base command
     base_cmd = (f"python train.py --dataset {config['dataset']} "
                 f"--imb_factor {config['imb_factor']} "
-                f"--arch {config['arch']} --batch_size {config['batch_size']} "
+                f"--arch {config['arch']} "
+                f"--batch_size {config['batch_size']} "
                 f"--pretrained --lr {config['lr']} --optimizer {config['optimizer']} "
-                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --sampler_milestones {config['sampler_milestones']} "
+                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --sampler_milestones {config['sampler_milestones']} --classes_per_stage {config['classes_per_stage']} --initial_classes {config['initial_classes']} --min_epochs_per_stage {config['min_epochs_per_stage']} "
                 f"--scheduler {config['scheduler']} --wd {config['wd']} --num_workers {config['num_workers']} "
                 f"--criterion {config['criterion']} --norm_strategy {config['norm_strategy']}")
                 
@@ -114,11 +118,15 @@ if __name__ == "__main__":
     print(f"🚀 Script started at: {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
 
     parser = argparse.ArgumentParser(description='Run training scripts')
+    parser.add_argument('--arch', type=str, default='resnet32', help='Model architecture')
     parser.add_argument('--dataset', type=str, default='cifar10-lt', help='Dataset to use')
     parser.add_argument('--imb_factor', type=int, default=50, help='Imbalance factor')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive'])
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive', 'adaprogressive'])
     parser.add_argument('--sampler_milestones', type=str, default='50,100', help='Milestones for sampler')
+    parser.add_argument('--classes_per_stage', type=int, default=3, help='Number of classes to add per stage (K) for enhanced progressive sampler')
+    parser.add_argument('--initial_classes', type=int, default=3, help='Number of initial head classes for enhanced progressive sampler')
+    parser.add_argument('--min_epochs_per_stage', type=int, default=5, help='Minimum epochs per stage for adaptive progressive sampler')
     parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", 
                         help='The list of aggregator names, separated by commas')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
@@ -129,9 +137,9 @@ if __name__ == "__main__":
                         choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep', 'warmup_poly', 'warmup_ier'])
     parser.add_argument('--start_idx', type=int, default=0, help='Start seed index for random number generator')
     parser.add_argument('--wd', type=float, default=5e-4, help='Weight decay')
-    parser.add_argument('--num_workers', type=int, default=4, help='Number of workers')
+    parser.add_argument('--num_workers', type=int, default=0, help='Number of workers')
     parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
-                        choices=['cwrm', 'facwrm', 'cfacwrm'])
+                        choices=['cwrm', 'pcwrm', 'facwrm', 'cfacwrm', 'cwrm_bcl'])
     parser.add_argument('--norm_strategy', type=str, default='none', help='Normalization strategy', 
                         choices=['none', 'inverse', 'inverse_sqrt', 'balanced', 'effective_numbers', 'log_balanced'])
     args = parser.parse_args()

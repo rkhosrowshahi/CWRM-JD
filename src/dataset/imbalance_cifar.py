@@ -1,3 +1,4 @@
+from PIL import Image
 import torch
 import torchvision
 import torchvision.transforms as transforms
@@ -53,6 +54,27 @@ class IMBALANCECIFAR10(torchvision.datasets.CIFAR10):
         for i in range(self.cls_num):
             cls_num_list.append(self.num_per_cls_dict[i])
         return cls_num_list
+
+    def __getitem__(self, index):
+        img, target = self.data[index], self.targets[index]
+
+        # doing this so that it is consistent with all other datasets
+        # to return a PIL Image
+        img = Image.fromarray(img)
+
+        if self.transform is not None:
+            if self.train:
+                if isinstance(self.transform, list):
+                    sample1 = self.transform[0](img)
+                    sample2 = self.transform[1](img)
+                    sample3 = self.transform[1](img)
+                    return [sample1, sample2, sample3], target
+                else:
+                    sample = self.transform(img)
+                    return sample, target
+
+
+        return img, target
 
 class IMBALANCECIFAR100(IMBALANCECIFAR10):
     """`CIFAR100 <https://www.cs.toronto.edu/~kriz/cifar.html>`_ Dataset.

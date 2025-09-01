@@ -138,6 +138,8 @@ class CBEffectNumSampler(torch.utils.data.sampler.Sampler):
 class CBConditionalSampler(torch.utils.data.sampler.Sampler):
 
     def __init__(self, dataset, indices=None, num_samples=None):
+        self.beta_max = 0.9999
+        self.beta_min = 1e-5
                 
         # if indices is not provided, 
         # all elements in the dataset will be considered
@@ -151,12 +153,23 @@ class CBConditionalSampler(torch.utils.data.sampler.Sampler):
             
         # distribution of classes in the dataset 
         self.unique_classes, class_indices = np.unique(dataset.targets, return_inverse=True)
+        self.unique_classes = self.unique_classes.astype(int).tolist()
         self.class_sizes = np.bincount(class_indices)
         self.class_log_sizes = np.log(self.class_sizes + 1)
        
-        # Per-class weights: log(class_size + 1) / class_size
-        per_cls_weights = self.class_log_sizes / self.class_sizes
-        print(f'per-class weights: {per_cls_weights}')
+        max_count = self.class_sizes.max()
+        min_count = self.class_sizes.min()
+        imbalance_ratio = max_count / min_count
+        
+        # Use a sigmoid-like function to map imbalance ratio to beta
+        # High imbalance ratio -> lower beta (stronger balancing)
+        # Low imbalance ratio -> higher beta (weaker balancing)
+        log_ratio = np.log(imbalance_ratio + 1e-10)  # Avoid log(0)
+        normalized_ratio = 1 / (1 + np.exp(-log_ratio))  # Sigmoid-like scaling
+        beta = self.beta_max - (self.beta_max - self.beta_min) * normalized_ratio
+        # Compute inverse frequencies and apply logarithmic scaling
+        inverse_freq = 1.0 / self.class_sizes
+        per_cls_weights = np.log1p(inverse_freq / inverse_freq.min() * beta)
         
         # Weights per sample: assign per-class weight to each sample based on its class
         weights = per_cls_weights[class_indices]
@@ -260,7 +273,7 @@ class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
         self.num_samples = len(self.indices) if num_samples is None else num_samples
         
         # Get all unique classes and sort them
-        self.all_classes = sorted(np.unique(dataset.targets).astype(int))
+        self.all_classes = sorted(np.unique(dataset.targets).astype(int).tolist())
         self.total_classes = len(self.all_classes)
         self.dataset = dataset
         self.current_epoch = current_epoch
@@ -390,7 +403,641 @@ class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
     
     def __len__(self):
         return min(self.num_samples, len(self.active_indices))
+
+
+class AdaptiveProgressiveClassSampler(torch.utils.data.sampler.Sampler):
+    """
+    Adaptive Progressive Class Sampler that intelligently adjusts progression based on:
+    1. Class sizes - allocate more epochs for smaller (harder) classes
+    2. Epoch budget - distribute classes optimally across available training time
+    3. Difficulty estimation - spend more time on tail classes
     
+    Algorithm:
+    - Analyze class distribution and categorize into groups (head, medium, tail)
+    - Allocate epoch budget proportionally to class group sizes
+    - Dynamically determine milestones and classes per stage
+    - Automatically adjust based on remaining classes and epochs
+    """
+    
+    def __init__(self, dataset, indices=None, num_samples=None, current_epoch=0,
+                 total_epochs=200, min_epochs_per_stage=10, max_classes_per_stage=3,
+                 initial_classes=None):
+        """
+        Args:
+            dataset: Training dataset
+            indices: Dataset indices to consider
+            num_samples: Number of samples per epoch
+            current_epoch: Current epoch number
+            total_epochs: Total training epochs available
+            min_epochs_per_stage: Minimum epochs to spend on each stage
+            max_classes_per_stage: Maximum classes to add per stage
+
+            initial_classes: Number of head classes to start with (auto if None)
+        """
+        # Basic setup
+        self.indices = list(range(len(dataset))) if indices is None else indices
+        self.num_samples = len(self.indices) if num_samples is None else num_samples
+        self.dataset = dataset
+        self.current_epoch = current_epoch
+        self.total_epochs = total_epochs
+        self.min_epochs_per_stage = min_epochs_per_stage
+        self.max_classes_per_stage = max_classes_per_stage
+
+        
+        # Get all unique classes and sort by frequency
+        unique_classes = np.unique(dataset.targets).astype(int).tolist()
+        class_counts = {}
+        for cls in unique_classes:
+            class_counts[cls] = int(np.sum(np.array(dataset.targets) == cls))
+        
+        # Sort classes by sample count (descending) - head classes first
+        self.all_classes = sorted(unique_classes, key=lambda x: class_counts[x], reverse=True)
+        self.total_classes = len(self.all_classes)
+        self.class_counts = class_counts
+        
+        print(f"Classes sorted by frequency: {self.all_classes}")
+        print(f"Class counts: {[class_counts[c] for c in self.all_classes]}")
+        
+        # Categorize classes by frequency groups
+        self._categorize_classes_by_frequency()
+        
+        # Auto-determine initial classes if not specified
+        if initial_classes is None:
+            self.initial_classes = max(1, min(3, len(self.head_classes)))
+        else:
+            self.initial_classes = initial_classes
+        
+        # Generate adaptive progression plan
+        self._generate_adaptive_plan()
+        
+        # Build class to indices mapping
+        self.class_to_indices = {}
+        for idx in self.indices:
+            label = self._get_label(dataset, idx)
+            if label not in self.class_to_indices:
+                self.class_to_indices[label] = []
+            self.class_to_indices[label].append(idx)
+        
+        # Sampling parameters
+        self.beta_max = 0.9999
+        self.beta_min = 1e-5
+        
+        # Initialize progression tracking
+        self.previous_classes = []
+        self.current_new_classes = []
+        
+        self._update_class_progression()
+        self._update_weights()
+    
+    def _categorize_classes_by_frequency(self):
+        """Categorize classes into head, medium, tail based on dataset pattern analysis"""
+        counts = [self.class_counts[cls] for cls in self.all_classes]
+        counts_array = np.array(counts)
+        
+        # Calculate cumulative counts (classes are already sorted by frequency in descending order)
+        cumulative_counts = np.cumsum(counts_array)
+        total_samples = cumulative_counts[-1]
+        
+        # Detect natural breakpoints in the cumulative distribution
+        head_threshold, medium_threshold = self._detect_natural_breakpoints(cumulative_counts)
+        
+        self.head_classes = []
+        self.medium_classes = []
+        self.tail_classes = []
+        
+        for i, cls in enumerate(self.all_classes):
+            cumulative_count = cumulative_counts[i]
+            if cumulative_count <= head_threshold:
+                self.head_classes.append(cls)
+            elif cumulative_count <= medium_threshold:
+                self.medium_classes.append(cls)
+            else:
+                self.tail_classes.append(cls)
+        
+        print(f"Class categorization based on dataset pattern analysis:")
+        print(f"  Total samples: {int(total_samples)}")
+        print(f"  Head threshold: {int(head_threshold)}")
+        print(f"  Medium threshold: {int(medium_threshold)}")
+        print(f"  Cumulative counts: {[int(x) for x in cumulative_counts.tolist()]}")
+        print(f"  Head classes ({len(self.head_classes)}): {self.head_classes}")
+        print(f"  Medium classes ({len(self.medium_classes)}): {self.medium_classes}")
+        print(f"  Tail classes ({len(self.tail_classes)}): {self.tail_classes}")
+        print(f"  Head samples: {sum(self.class_counts[cls] for cls in self.head_classes)}")
+        print(f"  Medium samples: {sum(self.class_counts[cls] for cls in self.medium_classes)}")
+        print(f"  Tail samples: {sum(self.class_counts[cls] for cls in self.tail_classes)}")
+        print(f"  Head cumulative counts: {[int(cumulative_counts[i]) for i in range(len(self.head_classes))]}")
+        print(f"  Medium cumulative counts: {[int(cumulative_counts[i]) for i in range(len(self.head_classes), len(self.head_classes) + len(self.medium_classes))]}")
+        print(f"  Tail cumulative counts: {[int(cumulative_counts[i]) for i in range(len(self.head_classes) + len(self.medium_classes), len(cumulative_counts))]}")
+    
+    def _detect_natural_breakpoints(self, cumulative_counts):
+        """Detect natural breakpoints in cumulative distribution using gradient analysis"""
+        # Calculate first and second derivatives to find inflection points
+        first_derivative = np.gradient(cumulative_counts)
+        second_derivative = np.gradient(first_derivative)
+        
+        # Normalize to make the analysis scale-invariant
+        normalized_cumulative = cumulative_counts / cumulative_counts[-1]
+        
+        # Find points where the growth rate changes significantly
+        # Look for regions where the curve transitions from steep to gradual growth
+        
+        # Method 1: Use the "elbow" method - find points of maximum curvature
+        # Calculate curvature at each point
+        curvature = np.abs(second_derivative) / (1 + first_derivative**2)**1.5
+        
+        # Method 2: Analyze growth rate changes
+        # Find where growth rate drops significantly
+        growth_rates = np.diff(cumulative_counts)
+        growth_rate_changes = np.diff(growth_rates)
+        
+        # Method 3: Long-tail distribution analysis
+        # For long-tail distributions, focus on major structural transitions
+        total_classes = len(cumulative_counts)
+        
+        # Extract individual class counts for analysis
+        class_counts_array = np.array([cumulative_counts[i] - (cumulative_counts[i-1] if i > 0 else 0) 
+                                     for i in range(len(cumulative_counts))])
+        
+        # Find the two most significant transitions in the distribution
+        head_class_idx, medium_class_idx = self._find_longtail_transitions(class_counts_array, total_classes)
+        
+        # Refine breakpoints by looking for local minima in growth rate around candidates
+        # This ensures we break at natural gaps rather than arbitrary positions
+        
+        def find_local_minimum_around(center_idx, window=3):
+            """Find local minimum in growth rate around center_idx"""
+            start = max(1, center_idx - window)
+            end = min(len(growth_rates) - 1, center_idx + window)
+            local_rates = growth_rates[start:end]
+            if len(local_rates) == 0:
+                return center_idx
+            local_min_idx = np.argmin(local_rates)
+            return start + local_min_idx
+        
+        # Refine head breakpoint
+        refined_head_idx = find_local_minimum_around(head_class_idx)
+        head_threshold = cumulative_counts[refined_head_idx]
+        
+        # Refine medium breakpoint  
+        refined_medium_idx = find_local_minimum_around(medium_class_idx)
+        medium_threshold = cumulative_counts[refined_medium_idx]
+        
+        print(f"  Breakpoint analysis:")
+        print(f"    Total classes: {total_classes}")
+        print(f"    Selected head breakpoint: class {head_class_idx}")
+        print(f"    Selected medium breakpoint: class {medium_class_idx}")
+        print(f"    Refined head breakpoint: class {refined_head_idx} (cumulative: {head_threshold})")
+        print(f"    Refined medium breakpoint: class {refined_medium_idx} (cumulative: {medium_threshold})")
+        
+        return head_threshold, medium_threshold
+    
+    def _find_longtail_transitions(self, class_counts, total_classes):
+        """Find transitions to create balanced sample partitions using cumulative sum analysis"""
+        
+        # Key insight: Instead of equal class counts, we want equal SAMPLE counts
+        # This ensures balanced training across head, medium, and tail groups
+        
+        # Calculate cumulative sample counts
+        cumulative_samples = np.cumsum(class_counts)
+        total_samples = cumulative_samples[-1]
+        
+        # Target: divide total samples into 3 roughly equal parts
+        target_samples_per_group = total_samples / 3.0
+        
+        # Find breakpoints that create approximately equal sample distributions
+        head_target = target_samples_per_group
+        medium_target = 2 * target_samples_per_group
+        
+        # Find class indices closest to these targets
+        head_idx = 0
+        medium_idx = 0
+        
+        # Find head breakpoint (first third of samples)
+        min_diff_head = float('inf')
+        for i in range(len(cumulative_samples)):
+            diff = abs(cumulative_samples[i] - head_target)
+            if diff < min_diff_head:
+                min_diff_head = diff
+                head_idx = i + 1  # +1 because we want class index after this cumulative point
+        
+        # Find medium breakpoint (second third of samples)
+        min_diff_medium = float('inf')
+        for i in range(head_idx, len(cumulative_samples)):
+            diff = abs(cumulative_samples[i] - medium_target)
+            if diff < min_diff_medium:
+                min_diff_medium = diff
+                medium_idx = i + 1  # +1 because we want class index after this cumulative point
+        
+        # Ensure valid boundaries
+        head_idx = max(1, min(head_idx, total_classes - 3))
+        medium_idx = max(head_idx + 1, min(medium_idx, total_classes - 2))
+        
+        # Calculate actual sample counts for verification
+        head_samples = cumulative_samples[head_idx - 1] if head_idx > 0 else 0
+        medium_samples = cumulative_samples[medium_idx - 1] - head_samples if medium_idx > head_idx else 0
+        tail_samples = total_samples - cumulative_samples[medium_idx - 1] if medium_idx < total_classes else 0
+        
+        print(f"    Equal sample partition analysis:")
+        print(f"      Total samples: {int(total_samples)}")
+        print(f"      Target samples per group: {target_samples_per_group:.1f}")
+        print(f"      Head breakpoint: class {head_idx} -> {int(head_samples)} samples ({head_samples/total_samples*100:.1f}%)")
+        print(f"      Medium breakpoint: class {medium_idx} -> {int(medium_samples)} samples ({medium_samples/total_samples*100:.1f}%)")
+        print(f"      Tail samples: {int(tail_samples)} ({tail_samples/total_samples*100:.1f}%)")
+        print(f"      Head classes: 0-{head_idx-1} ({head_idx} classes)")
+        print(f"      Medium classes: {head_idx}-{medium_idx-1} ({medium_idx-head_idx} classes)")
+        print(f"      Tail classes: {medium_idx}-{total_classes-1} ({total_classes-medium_idx} classes)")
+        
+        return head_idx, medium_idx
+    
+    def _smooth_signal(self, signal, window=3):
+        """Apply simple moving average smoothing"""
+        if len(signal) < window:
+            return signal
+        
+        smoothed = []
+        for i in range(len(signal)):
+            start = max(0, i - window // 2)
+            end = min(len(signal), i + window // 2 + 1)
+            smoothed.append(float(np.mean(signal[start:end])))
+        
+        return smoothed
+    
+    def _find_significant_peaks(self, signal, prominence_factor=0.1):
+        """Find significant peaks in a signal using relative prominence"""
+        if len(signal) < 3:
+            return []
+        
+        # Calculate prominence threshold
+        signal_range = np.max(signal) - np.min(signal)
+        prominence_threshold = prominence_factor * signal_range
+        
+        peaks = []
+        for i in range(1, len(signal) - 1):
+            if signal[i] > signal[i-1] and signal[i] > signal[i+1]:
+                # Check prominence (how much higher than neighbors)
+                prominence = min(signal[i] - signal[i-1], signal[i] - signal[i+1])
+                if prominence > prominence_threshold:
+                    peaks.append(i)
+        
+        return peaks
+    
+    def _find_steep_drops(self, signal, threshold_factor=0.3):
+        """Find points where signal drops steeply"""
+        if len(signal) < 2:
+            return []
+        
+        # Calculate drop threshold
+        signal_range = np.max(signal) - np.min(signal)
+        drop_threshold = threshold_factor * signal_range
+        
+        drops = []
+        for i in range(len(signal) - 1):
+            drop = signal[i] - signal[i+1]
+            if drop > drop_threshold:
+                drops.append(i)
+        
+        return drops
+    
+    def _find_inflection_points(self, second_derivative):
+        """Find inflection points (sign changes in second derivative)"""
+        if len(second_derivative) < 2:
+            return []
+        
+        inflections = []
+        for i in range(len(second_derivative) - 1):
+            if second_derivative[i] * second_derivative[i+1] < 0:  # Sign change
+                inflections.append(i)
+        
+        return inflections
+    
+    def _find_frequency_clusters(self, class_counts):
+        """Find natural clusters in class frequency distribution"""
+        if len(class_counts) < 3:
+            return []
+        
+        # Use log scale to handle wide range of frequencies
+        log_counts = np.log(class_counts + 1)  # +1 to avoid log(0)
+        
+        # Find gaps in the log-frequency distribution
+        sorted_indices = np.argsort(log_counts)[::-1]  # Sort by frequency descending
+        sorted_log_counts = log_counts[sorted_indices]
+        
+        gaps = []
+        for i in range(len(sorted_log_counts) - 1):
+            gap = sorted_log_counts[i] - sorted_log_counts[i+1]
+            gaps.append((gap, i))
+        
+        # Find the largest gaps (natural cluster boundaries)
+        gaps.sort(reverse=True)
+        
+        # Take top 2 gaps as potential breakpoints
+        cluster_breaks = []
+        for gap_size, gap_idx in gaps[:2]:
+            if gap_size > 0.5:  # Significant gap in log space
+                # Convert back to original index
+                original_idx = np.where(np.argsort(class_counts)[::-1] == sorted_indices[gap_idx])[0]
+                if len(original_idx) > 0:
+                    cluster_breaks.append(original_idx[0])
+        
+        return cluster_breaks
+    
+    def _select_optimal_breakpoints(self, breakpoints, total_classes):
+        """Select optimal head and medium breakpoints from candidates"""
+        if not breakpoints:
+            # Fallback: use simple equal division
+            return total_classes // 3, 2 * total_classes // 3
+        
+        # Remove duplicates and sort
+        unique_breakpoints = sorted(set(breakpoints))
+        
+        # Filter out breakpoints too close to boundaries
+        valid_breakpoints = [bp for bp in unique_breakpoints 
+                           if 1 <= bp < total_classes - 2]
+        
+        if len(valid_breakpoints) == 0:
+            return total_classes // 3, 2 * total_classes // 3
+        elif len(valid_breakpoints) == 1:
+            head_idx = valid_breakpoints[0]
+            medium_idx = min(total_classes - 2, head_idx + max(1, (total_classes - head_idx) // 2))
+        else:
+            # Select two breakpoints that divide classes into reasonable groups
+            # Prefer breakpoints that create balanced groups
+            best_score = float('inf')
+            best_head, best_medium = valid_breakpoints[0], valid_breakpoints[-1]
+            
+            for i, head_candidate in enumerate(valid_breakpoints[:-1]):
+                for medium_candidate in valid_breakpoints[i+1:]:
+                    # Score based on group size balance and separation
+                    head_size = head_candidate
+                    medium_size = medium_candidate - head_candidate
+                    tail_size = total_classes - medium_candidate
+                    
+                    # Prefer configurations where no group is too small or too large
+                    size_imbalance = np.std([head_size, medium_size, tail_size])
+                    
+                    # Prefer adequate separation between breakpoints
+                    separation = medium_candidate - head_candidate
+                    separation_score = 1.0 / (separation + 1)
+                    
+                    total_score = size_imbalance + separation_score
+                    
+                    if total_score < best_score:
+                        best_score = total_score
+                        best_head, best_medium = head_candidate, medium_candidate
+            
+            head_idx, medium_idx = best_head, best_medium
+        
+        return head_idx, medium_idx
+    
+
+    
+    def _generate_adaptive_plan(self):
+        """Generate adaptive progression plan based on class group sizes and epoch budget"""
+        print(f"\n=== Generating Adaptive Progression Plan ===")
+        print(f"Total epochs: {self.total_epochs}")
+        print(f"Total classes: {self.total_classes}")
+        
+        # Allocate epochs proportionally to class group sizes
+        total_classes = len(self.head_classes) + len(self.medium_classes) + len(self.tail_classes)
+        
+        remaining_epochs = self.total_epochs - 10  # Reserve 10 epochs for final training
+        
+        # Distribute epochs proportionally by group size
+        head_epochs = max(self.min_epochs_per_stage, 
+                         int(remaining_epochs * len(self.head_classes) / total_classes))
+        medium_epochs = max(self.min_epochs_per_stage,
+                           int(remaining_epochs * len(self.medium_classes) / total_classes))
+        tail_epochs = max(self.min_epochs_per_stage,
+                         int(remaining_epochs * len(self.tail_classes) / total_classes))
+        
+        print(f"Epoch allocation:")
+        print(f"  Head classes: {head_epochs} epochs")
+        print(f"  Medium classes: {medium_epochs} epochs")
+        print(f"  Tail classes: {tail_epochs} epochs")
+        
+        # Generate stages to use all available epochs efficiently
+        self.adaptive_stages = []
+        current_epoch = 0
+        
+        # Calculate total epochs that should be used for progressive training
+        total_progressive_epochs = head_epochs + medium_epochs + tail_epochs
+        
+        # Create stages for all classes
+        remaining_classes = self.all_classes[:]
+        epochs_used = 0
+        
+        while remaining_classes:
+            # Determine classes for this stage
+            classes_this_stage = min(len(remaining_classes), self.max_classes_per_stage)
+            stage_classes = remaining_classes[:classes_this_stage]
+            remaining_classes = remaining_classes[classes_this_stage:]
+            
+            # Calculate epochs for this stage based on class groups
+            epochs_for_stage = self.min_epochs_per_stage
+            
+            # Assign epochs based on the class group that dominates this stage
+            head_count = sum(1 for cls in stage_classes if cls in self.head_classes)
+            medium_count = sum(1 for cls in stage_classes if cls in self.medium_classes)
+            tail_count = sum(1 for cls in stage_classes if cls in self.tail_classes)
+            
+            if tail_count > 0:
+                # Has tail classes - allocate proportional tail epochs
+                epochs_for_stage = max(self.min_epochs_per_stage, 
+                                     int(tail_epochs * tail_count / len(self.tail_classes)))
+            elif medium_count > 0:
+                # Has medium classes - allocate proportional medium epochs
+                epochs_for_stage = max(self.min_epochs_per_stage,
+                                     int(medium_epochs * medium_count / len(self.medium_classes)))
+            else:
+                # Only head classes - allocate proportional head epochs
+                epochs_for_stage = max(self.min_epochs_per_stage,
+                                     int(head_epochs * head_count / len(self.head_classes)))
+            
+            # Ensure we don't exceed total budget
+            remaining_epochs = self.total_epochs - current_epoch
+            epochs_for_stage = min(epochs_for_stage, remaining_epochs)
+            
+            # Ensure minimum epochs for the stage
+            epochs_for_stage = max(epochs_for_stage, self.min_epochs_per_stage)
+            
+            # If this would exceed our budget, adjust to fit
+            if current_epoch + epochs_for_stage > self.total_epochs:
+                epochs_for_stage = self.total_epochs - current_epoch
+                if epochs_for_stage <= 0:
+                    # No more epochs left, but we still have classes
+                    # This shouldn't happen with proper planning, but handle gracefully
+                    break
+            
+            stage_type = 'initial' if current_epoch == 0 else 'progressive'
+            
+            self.adaptive_stages.append({
+                'start_epoch': current_epoch,
+                'end_epoch': current_epoch + epochs_for_stage,
+                'classes': stage_classes,
+                'stage_type': stage_type
+            })
+            
+            current_epoch += epochs_for_stage
+            epochs_used += epochs_for_stage
+        
+        # Add a final consolidation stage only if we have remaining epochs
+        # and all classes have been progressively introduced
+        final_epochs = self.total_epochs - current_epoch
+        if final_epochs > 0 and not remaining_classes and len(self.adaptive_stages) > 0:
+            # Get all classes that have been introduced in previous stages
+            all_introduced_classes = []
+            for stage in self.adaptive_stages:
+                all_introduced_classes.extend(stage['classes'])
+            # Remove duplicates while preserving order
+            seen = set()
+            final_classes = []
+            for cls in all_introduced_classes:
+                if cls not in seen:
+                    final_classes.append(cls)
+                    seen.add(cls)
+            
+            self.adaptive_stages.append({
+                'start_epoch': current_epoch,
+                'end_epoch': self.total_epochs,
+                'classes': final_classes,
+                'stage_type': 'final'
+            })
+        
+        # Calculate total allocated epochs
+        total_allocated = sum(stage['end_epoch'] - stage['start_epoch'] for stage in self.adaptive_stages)
+        
+        print(f"\nGenerated {len(self.adaptive_stages)} adaptive stages:")
+        print(f"Total allocated epochs: {total_allocated}/{self.total_epochs}")
+        for i, stage in enumerate(self.adaptive_stages):
+            epoch_count = stage['end_epoch'] - stage['start_epoch']
+            print(f"  Stage {i}: epochs {stage['start_epoch']}-{stage['end_epoch']} ({epoch_count} epochs), "
+                  f"classes {stage['classes']}, type: {stage['stage_type']}")
+        
+        # Convert to milestones format for compatibility
+        self.milestones = [stage['start_epoch'] for stage in self.adaptive_stages[1:]]
+        print(f"Milestones: {self.milestones}")
+    
+    def _get_current_stage(self):
+        """Get current stage based on epoch"""
+        for i, stage in enumerate(self.adaptive_stages):
+            if stage['start_epoch'] <= self.current_epoch < stage['end_epoch']:
+                return i, stage
+        # If we're past all stages, return the last one
+        return len(self.adaptive_stages) - 1, self.adaptive_stages[-1]
+    
+    def _update_class_progression(self):
+        """Determine which classes are previous vs new based on current epoch"""
+        stage_idx, current_stage = self._get_current_stage()
+        
+        # Collect all classes from previous stages
+        self.previous_classes = []
+        for i in range(stage_idx):
+            self.previous_classes.extend(self.adaptive_stages[i]['classes'])
+        
+        # Current stage classes are the new ones
+        self.current_new_classes = current_stage['classes']
+        
+        print(f"Epoch {self.current_epoch}, Stage {stage_idx} ({current_stage['stage_type']}):")
+        print(f"  Previous classes (consolidated): {self.previous_classes}")
+        print(f"  New classes (individual): {self.current_new_classes}")
+        
+        # Store for criterion access
+        self.active_classes = self.previous_classes + self.current_new_classes
+    
+    def get_class_structure(self):
+        """Return current class structure for the criterion"""
+        return {
+            'previous_classes': self.previous_classes,
+            'current_new_classes': self.current_new_classes,
+            'active_classes': self.active_classes
+        }
+    
+    def _update_weights(self):
+        """Update sampling weights based on active classes"""
+        if not self.active_classes:
+            return
+        
+        print(f"Active classes: {self.active_classes} ({len(self.active_classes)}/{self.total_classes})")
+        
+        # Calculate weights for active classes with adaptive balancing
+        active_class_counts = []
+        self.active_indices = []
+        
+        for class_idx in self.active_classes:
+            if class_idx in self.class_to_indices:
+                class_indices = self.class_to_indices[class_idx]
+                self.active_indices.extend(class_indices)
+                active_class_counts.append(len(class_indices))
+        
+        if not active_class_counts:
+            return
+        
+        active_class_counts = np.array(active_class_counts)
+        
+        # Adaptive weighting: give more weight to tail classes
+        per_cls_weights = []
+        for i, class_idx in enumerate(self.active_classes):
+            base_weight = 1.0 / active_class_counts[i]
+            
+            per_cls_weights.append(base_weight)
+        
+        per_cls_weights = np.array(per_cls_weights)
+        
+        # Normalize and apply log scaling
+        per_cls_weights = np.log1p(per_cls_weights / per_cls_weights.min())
+        
+        # Create mapping from class index to weight
+        class_weight_map = {}
+        for i, class_idx in enumerate(self.active_classes):
+            class_weight_map[class_idx] = per_cls_weights[i]
+        
+        # Assign weights to samples
+        weights = []
+        sample_indices = []
+        
+        for idx in self.active_indices:
+            label = self._get_label(self.dataset, idx)
+            weights.append(class_weight_map[label])
+            sample_indices.append(idx)
+        
+        self.sample_indices = sample_indices
+        self.weights = torch.DoubleTensor(weights)
+        
+        print(f"Class counts: {[self.class_counts[c] for c in self.active_classes]}")
+        print(f"Per-class weights: {per_cls_weights}")
+        print(f"Total active samples: {len(self.active_indices)}")
+    
+    def set_epoch(self, epoch):
+        """Update the current epoch and recalculate class progression and weights"""
+        self.current_epoch = epoch
+        self._update_class_progression()
+        self._update_weights()
+    
+    def _get_label(self, dataset, idx):
+        return dataset.targets[idx]
+    
+    def __iter__(self):
+        if not hasattr(self, 'sample_indices') or not self.sample_indices:
+            return iter([])
+        
+        # Sample from active indices with replacement
+        num_samples_to_draw = min(self.num_samples, len(self.sample_indices))
+        sampled_positions = torch.multinomial(
+            self.weights, 
+            num_samples_to_draw, 
+            replacement=True
+        ).tolist()
+        
+        # Map positions back to actual dataset indices
+        sampled_indices = [self.sample_indices[pos] for pos in sampled_positions]
+        return iter(sampled_indices)
+    
+    def __len__(self):
+        if not hasattr(self, 'active_indices'):
+            return 0
+        return min(self.num_samples, len(self.active_indices))
+
+
 def get_sampler(sampler_name):
     if sampler_name == 'ib':
         return ClassAwareSampler
@@ -404,5 +1051,7 @@ def get_sampler(sampler_name):
         return CBConditionalSampler
     elif sampler_name == 'progressive':
         return ProgressiveClassSampler
+    elif sampler_name == 'adaprogressive':
+        return AdaptiveProgressiveClassSampler
     else:
         return None

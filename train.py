@@ -1,10 +1,4 @@
-#!/usr/bin/env python3
-"""
-Multi-Objective ResNet-18 Training on CIFAR with Intra-Class Cross-Entropy
 
-This script trains a ResNet-18 model on CIFAR-10 or CIFAR-100 using multi-objective 
-optimization where each objective is the intra-class cross-entropy loss.
-"""
 
 import argparse
 from datetime import datetime
@@ -19,9 +13,9 @@ import logging
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
 from src.dataset.dataloader import get_dataset
-from src.jd import NUPGrad, PNUPGrad, RobustAlignedMTL, AdaptiveAlignedMTL, RobustPCGrad
+from src.jd import NUPGrad, PNUPGrad, STCH
 from sklearn.metrics import balanced_accuracy_score, f1_score
-from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
+from src.cwrm import BalSCL, ClassWiseCrossEntropy, ClassWiseCrossEntropyAndBCL, ProgressiveClassWiseCrossEntropy
 from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
 from src.utils.sampler import get_sampler
@@ -31,7 +25,7 @@ from torch.utils.data import DataLoader
 # os.environ['TORCH_USE_CUDA_DSA'] = '1'    # Enable device-side assertions
 
 
-def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch=1):
+def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, sampler=None, start_epoch=1):
     """Train for one epoch."""
 
     running_class_losses = np.zeros(num_classes)
@@ -45,11 +39,7 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
     class_correct = torch.zeros(num_classes, device=device)
     class_total = torch.zeros(num_classes, device=device)
     for batch_idx, (inputs, targets) in enumerate(train_loader):
-        # if check_class_distribution(targets, num_classes) is False:
-        #     print(f'Class distribution is not balanced, skipping batch {batch_idx} of epoch {epoch}')
-        #     continue
-        inputs, targets = inputs.to(device), targets.to(device)
-        
+        batch_size = targets.shape[0]
         # print(f'Targets: {targets}')
         # counter = Counter(targets.tolist())
         # class_counts = [counter.get(i, 0) for i in range(num_classes)]
@@ -57,11 +47,25 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
         
         # Forward pass
         optimizer.zero_grad()
-        
-        outputs = model(inputs)
             
         try:
-            losses, present_class_losses, total_loss, present_class_indices = criterion(outputs, targets, return_present_only=True) # for backward pass and logging
+            if isinstance(criterion, ClassWiseCrossEntropy):
+                inputs, targets = inputs.to(device), targets.to(device)
+                logits = model(inputs, use_fc=True)
+                class_losses, losses, total_loss, present_class_indices = criterion(logits, targets, return_present_only=True) # for backward pass and logging
+            elif isinstance(criterion, ProgressiveClassWiseCrossEntropy):
+                inputs, targets = inputs.to(device), targets.to(device)
+                logits = model(inputs, use_fc=True)
+                class_losses, losses, total_loss, present_class_indices = criterion(logits, targets, sampler=sampler, return_present_only=True) # for backward pass and logging
+            elif isinstance(criterion, ClassWiseCrossEntropyAndBCL):
+                inputs = torch.cat([inputs[0], inputs[1], inputs[2]], dim=0)
+                inputs, targets = inputs.to(device), targets.to(device)
+                features, logits, centers = model(inputs, use_fc=False)
+                centers = centers[:num_classes]
+                _, f2, f3 = torch.split(features, [batch_size, batch_size, batch_size], dim=0)
+                features = torch.cat([f2.unsqueeze(1), f3.unsqueeze(1)], dim=1)
+                logits, _, __ = torch.split(logits, [batch_size, batch_size, batch_size], dim=0)
+                class_losses, losses, total_loss, present_class_indices = criterion(logits, centers, features, targets, return_present_only=True) # for backward pass and logging
         except ValueError as e:
             print(f"Warning: Error computing losses: {e}, skipping batch")
             continue
@@ -71,7 +75,7 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             total_loss.backward() # torch default backward is faster than torchjd backward here only but no difference in results
         else:
             try:
-                backward(present_class_losses, aggregator=aggregator) # torchjd backward for multi-losses
+                backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
             except (RuntimeError, torch._C._LinAlgError) as e:
                 error_msg = str(e).lower()
                 if ("nan" in error_msg or "inf" in error_msg or 
@@ -80,20 +84,19 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
                     "repeated eigenvalues" in error_msg):
                     print(f"Warning: Numerical instability in backward pass at batch {batch_idx}, skipping batch")
                     print(f"Error: {e}")
-                    print(f"Loss values: {present_class_losses}")
-                    print(f"Loss magnitudes: min={present_class_losses.min().item():.6f}, max={present_class_losses.max().item():.6f}")
+                    print(f"Loss values: {losses}")
+                    print(f"Loss magnitudes: min={losses.min().item():.6f}, max={losses.max().item():.6f}")
                     continue
                 else:
                     raise
                 
         optimizer.step()
         
-        losses_cpu = losses.detach().cpu()
-        running_class_losses += losses_cpu.numpy()
+        running_class_losses += class_losses.detach().cpu().numpy()
         running_total_loss += total_loss.item()
         
         # Compute accuracy
-        _, predicted = outputs.max(1)
+        _, predicted = logits.max(1)
         correct = predicted.eq(targets).sum().item()
         running_accuracy += correct
         total_samples += targets.size(0)
@@ -121,14 +124,14 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             global_step = (epoch - 1) * num_batches + batch_idx
             log_dict = {
                 'Train/batch_total_loss': current_loss,
-                'Train/batch_class_avg_losses': losses.mean().item(),
+                'Train/batch_class_avg_losses': class_losses.mean().item(),
                 'Train/batch_accuracy': current_acc,
                 'Train/batch_f1': current_f1,
                 'global_step': global_step
             }
             
             # Add individual losses
-            for i, loss in enumerate(losses):
+            for i, loss in enumerate(class_losses):
                 log_dict[f'Train_Class/batch_loss_{i}'] = loss.item()
             
             # Log aggregator statistics if using robust aggregators
@@ -169,10 +172,10 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
     with torch.no_grad():
         for inputs, targets in test_loader:
             inputs, targets = inputs.to(device), targets.to(device)
-            outputs = model(inputs)
+            logits = model(inputs, use_fc=True)
                 
             try:
-                losses = criterion(outputs, targets)
+                losses = criterion(logits, targets)
             except (ValueError, RuntimeError) as e:
                 print(f"Warning: Error computing losses: {e}, skipping batch")
                 continue
@@ -181,7 +184,7 @@ def evaluate(model, test_loader, criterion, aggregator, device, num_classes, man
             test_total_loss += losses.sum().item()
             
             # Compute accuracy
-            _, predicted = outputs.max(1)
+            _, predicted = logits.max(1)
             total += targets.size(0)
             correct += predicted.eq(targets).sum().item()
             
@@ -294,12 +297,30 @@ def main(args):
                                                                                     data_dir=args.data_dir, 
                                                                                     imbalance_factor=args.imb_factor,
                                                                                     autoaug=args.autoaug,
-                                                                                    cutout=args.cutout)
-    
+                                                                                    cutout=args.cutout,
+                                                                                    criterion=args.criterion)
+    print(args.sampler)
     if args.sampler == 'none' or args.sampler is None:
         sampler = None
     else:
-        sampler = get_sampler(args.sampler)(train_dataset, milestones=list(map(int, args.sampler_milestones.split(','))))
+        sampler_milestones = list(map(int, args.sampler_milestones.split(',')))
+        if args.sampler == 'progressive':
+            # Enhanced progressive sampler with additional parameters
+            sampler = get_sampler(args.sampler)(
+                train_dataset, 
+                milestones=sampler_milestones,
+            )
+        elif args.sampler == 'adaprogressive':
+            # Adaptive progressive sampler with intelligent staging
+            sampler = get_sampler(args.sampler)(
+                train_dataset,
+                total_epochs=getattr(args, 'epochs', 200) - 40,
+                min_epochs_per_stage=getattr(args, 'min_epochs_per_stage', 5),
+                max_classes_per_stage=getattr(args, 'classes_per_stage', 3),
+                initial_classes=getattr(args, 'initial_classes', 3)
+            )
+        else:
+            sampler = get_sampler(args.sampler)(train_dataset)
     
     train_loader = DataLoader(train_dataset, 
                         sampler=sampler, 
@@ -345,7 +366,12 @@ def main(args):
     # Setup criterion
     criterion = None
     if args.criterion == 'cwrm':    
-        criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
+        criterion = ClassWiseCrossEntropy(objective=objective, num_classes=num_classes)
+    elif args.criterion == 'pcwrm':
+        criterion = ProgressiveClassWiseCrossEntropy(objective=objective, num_classes=num_classes)
+    elif args.criterion == 'cwrm_bcl':
+        bcl_objective = BalSCL(cls_num_list=class_counts)
+        criterion = ClassWiseCrossEntropyAndBCL(ce_objective=objective, bcl_objective=bcl_objective, num_classes=num_classes)
     elif args.criterion == 'facwrm':
         criterion = FrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, 
                                             class_frequencies=class_counts, normalization_strategy=args.norm_strategy)
@@ -356,7 +382,7 @@ def main(args):
         raise ValueError(f'Unsupported criterion: {args.criterion}')
 
     # Setup evaluation criterion for test set
-    eval_criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
+    eval_criterion = ClassWiseCrossEntropy(objective=objective, num_classes=num_classes)
     
     if args.agg is None or args.agg == 'none':
         aggregator = None
@@ -368,38 +394,13 @@ def main(args):
             aggregator = UPGrad()
         elif args.agg == 'pcgrad':
             aggregator = PCGrad()
-        elif args.agg == 'pcgrad_robust':
-            aggregator = RobustPCGrad(
-                reg_eps=1e-6,
-                max_norm=100.0,
-                fallback_to_mean=True,
-                use_double_precision=False,
-                verbose=True
-            )
         elif args.agg == 'amtl':
             aggregator = AlignedMTL()
-        elif args.agg == 'amtl_robust':
-            # Use a more robust version of AlignedMTL with error handling
-            aggregator = RobustAlignedMTL(
-                reg_eps=1e-6,
-                fallback_to_mean=True,
-                use_double_precision=False,
-                verbose=True
-            )
-        elif args.agg == 'amtl_adaptive':
-            # Use an adaptive version of AlignedMTL that adjusts regularization
-            aggregator = AdaptiveAlignedMTL(
-                base_reg_eps=1e-6,
-                max_reg_eps=1e-3,
-                condition_threshold=1e12,
-                fallback_to_mean=True,
-                verbose=True
-            )
         elif args.agg == 'nashmtl':
             aggregator = NashMTL(n_tasks=num_classes, 
                                  max_norm=1.0, 
                                  update_weights_every=100, 
-                                 optim_niter=100)
+                                 optim_niter=100) # TODO: Need to change n_tasks to current number of classes in training when using progressive sampler
         elif args.agg == 'imtlg':
             aggregator = IMTLG()
         elif args.agg == 'mgda':
@@ -412,6 +413,10 @@ def main(args):
             aggregator = NUPGrad()
         elif args.agg == 'pnupgrad':
             aggregator = PNUPGrad(prob=0.5)
+        elif args.agg == 'stch':
+            aggregator = STCH(alpha=10.0, normalize_weights=True)
+        elif args.agg == 'stch_adaptive':
+            aggregator = STCH(alpha=10.0, use_adaptive_alpha=True, min_alpha=5.0, max_alpha=50.0)
         else:
             raise ValueError(f'Unsupported aggregator: {args.agg}')
     print(f'Using aggregator: {args.agg}', aggregator)
@@ -489,7 +494,7 @@ def main(args):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
 
-        if args.sampler == 'progressive':
+        if args.sampler in ['progressive', 'adaprogressive']:
             sampler.set_epoch(epoch)
 
             train_loader = DataLoader(train_dataset, 
@@ -510,7 +515,7 @@ def main(args):
         #     current_aggregator = None # Disable aggregator after first milestone
         
         # Train
-        train_class_losses, train_total_loss, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, start_epoch)
+        train_class_losses, train_total_loss, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, sampler, start_epoch)
         
         # Evaluate
         test_class_losses, test_total_loss, test_acc, many_acc, medium_acc, few_acc, test_balanced_acc, test_f1, test_per_class_accuracies = evaluate(
@@ -651,21 +656,29 @@ if __name__ == '__main__':
                                                         'snake', 'snake12', 'inat-lt', 'places-lt', 'imagenet-lt'], 
                        default='cifar10', help='Dataset to use')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive'])
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive', 'adaprogressive'])
     parser.add_argument('--sampler_milestones', type=str, default='50,100', help='Milestones for sampler')
+    parser.add_argument('--classes_per_stage', type=int, default=3, 
+                            help='Number of classes to add per stage (K) for enhanced progressive sampler')
+    parser.add_argument('--initial_classes', type=int, default=3, 
+                            help='Number of initial head classes for enhanced progressive sampler')
+    parser.add_argument('--min_epochs_per_stage', type=int, default=5, 
+                            help='Minimum epochs per stage for adaptive progressive sampler')
     parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
     parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
-    parser.add_argument('--imb_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
-    parser.add_argument('--arch', type=str, default='resnet18', help='Model name', 
-                        choices=['resnet18', 'resnet32', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 
-                                 'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'])
+    parser.add_argument('--imb_factor', type=int, default=None, 
+                            help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
+    parser.add_argument('--arch', type=str, default='resnet18', help='Model name')
     parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
     parser.add_argument('--agg', type=str, default=None, help='Aggregator name', 
-                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'pcgrad_robust', 'amtl', 'amtl_robust', 'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
+                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'nashmtl', 
+                        'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad', 
+                        'stch', 'stch_adaptive'])
     parser.add_argument('--optimizer', type=str, default='adam', help='Optimizer name', 
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'])
     parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
-                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep', 'warmup_poly', 'warmup_ier'])
+                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 
+                        'multistep', 'warmup_multistep', 'warmup_poly', 'warmup_ier'])
     parser.add_argument('--milestones', type=str, default='160,180', help='Milestones for scheduler')
     parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
     parser.add_argument('--epochs', type=int, default=200, help='Number of epochs')
@@ -679,7 +692,7 @@ if __name__ == '__main__':
     parser.add_argument('--wandb_run_id', type=str, default='', help='WandB run ID to resume (optional)')
     parser.add_argument('--seed', type=int, default=42, help='Random seed')
     parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
-                        choices=['cwrm', 'facwrm', 'cfacwrm'])
+                        choices=['cwrm', 'pcwrm', 'facwrm', 'cfacwrm', 'cwrm_bcl'])
     parser.add_argument('--norm_strategy', type=str, default='none', help='Normalization strategy for FACWRM or CFACWRM', 
                         choices=['inverse_sqrt', 'inverse', 'balanced', 'effective_numbers', 'log_balanced', 'none'])
     args = parser.parse_args()

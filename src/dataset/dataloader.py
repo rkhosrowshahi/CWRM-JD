@@ -553,7 +553,7 @@ def check_class_distribution(targets: torch.Tensor, num_classes: int) -> bool:
             return False
     return True
 
-def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: int = 50, autoaug: bool = False, cutout: bool = False):
+def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: int = 50, autoaug: bool = False, cutout: bool = False, criterion: str = 'cwrm'):
     """Load CIFAR-10, CIFAR-100, CIFAR-10-LT, CIFAR-100-LT, or Snake dataset with appropriate transforms.
     
     Args:
@@ -607,7 +607,22 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
             transform_list.append(Cutout(n_holes=1, length=16))
         transform_list.append(transforms.Normalize(cifar10_mean, cifar10_std))
 
-        transform_train = transforms.Compose(transform_list)
+        transform_train = []
+        if 'bcl' in criterion:
+            augmentation_sim_cifar = [
+                transforms.RandomResizedCrop(size=32, scale=(0.2, 1.)),
+                transforms.RandomHorizontalFlip(),
+                transforms.RandomApply([
+                    transforms.ColorJitter(0.4, 0.4, 0.4, 0.1)
+                ], p=0.8),
+                transforms.RandomGrayscale(p=0.2),
+                #transforms.RandomApply([moco.loader.GaussianBlur([.1, 2.])], p=0.5),
+                transforms.ToTensor(),
+                transforms.Normalize((0.4914, 0.4822, 0.4465), (0.2023, 0.1994, 0.2010)),
+            ]
+            transform_train = [transforms.Compose(transform_list), transforms.Compose(augmentation_sim_cifar)]
+        else:
+            transform_train = transforms.Compose(transform_list)
         
         transform_test = transforms.Compose([
             transforms.ToTensor(),
