@@ -15,7 +15,7 @@ from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG
 from src.dataset.dataloader import get_dataset
 from src.jd import NUPGrad, PNUPGrad, STCH
 from sklearn.metrics import balanced_accuracy_score, f1_score
-from src.cwrm import BalSCL, ClassWiseCrossEntropy, ClassWiseCrossEntropyAndBCL, ProgressiveClassWiseCrossEntropy
+from src.cwrm import BalSCL, ClassWiseCrossEntropy, ClassWiseCrossEntropyAndBCL, ProgressiveClassWiseCrossEntropy, ProgressiveGroupingClassWiseCrossEntropy
 from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
 from src.utils.sampler import get_sampler
@@ -53,7 +53,7 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
                 inputs, targets = inputs.to(device), targets.to(device)
                 logits = model(inputs, use_fc=True)
                 class_losses, losses, total_loss, present_class_indices = criterion(logits, targets, return_present_only=True) # for backward pass and logging
-            elif isinstance(criterion, ProgressiveClassWiseCrossEntropy):
+            elif isinstance(criterion, ProgressiveClassWiseCrossEntropy) or isinstance(criterion, ProgressiveGroupingClassWiseCrossEntropy):
                 inputs, targets = inputs.to(device), targets.to(device)
                 logits = model(inputs, use_fc=True)
                 class_losses, losses, total_loss, present_class_indices = criterion(logits, targets, sampler=sampler, return_present_only=True) # for backward pass and logging
@@ -319,6 +319,14 @@ def main(args):
                 max_classes_per_stage=getattr(args, 'classes_per_stage', 3),
                 initial_classes=getattr(args, 'initial_classes', 3)
             )
+        elif args.sampler == 'adapg':
+            sampler = get_sampler(args.sampler)(
+                train_dataset,
+                total_epochs=getattr(args, 'epochs', 200) - 40,
+                min_epochs_per_stage=getattr(args, 'min_epochs_per_stage', 5),
+                max_classes_per_stage=getattr(args, 'classes_per_stage', 3),
+                initial_classes=getattr(args, 'initial_classes', 3)
+            )
         else:
             sampler = get_sampler(args.sampler)(train_dataset)
     
@@ -369,6 +377,8 @@ def main(args):
         criterion = ClassWiseCrossEntropy(objective=objective, num_classes=num_classes)
     elif args.criterion == 'pcwrm':
         criterion = ProgressiveClassWiseCrossEntropy(objective=objective, num_classes=num_classes)
+    elif args.criterion == 'pgcwrm':
+        criterion = ProgressiveGroupingClassWiseCrossEntropy(objective=objective, num_classes=num_classes)
     elif args.criterion == 'cwrm_bcl':
         bcl_objective = BalSCL(cls_num_list=class_counts)
         criterion = ClassWiseCrossEntropyAndBCL(ce_objective=objective, bcl_objective=bcl_objective, num_classes=num_classes)
@@ -494,7 +504,7 @@ def main(args):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
 
-        if args.sampler in ['progressive', 'adaprogressive']:
+        if args.sampler in ['progressive', 'adaprogressive', 'adapg']:
             sampler.set_epoch(epoch)
 
             train_loader = DataLoader(train_dataset, 
@@ -504,15 +514,6 @@ def main(args):
                         num_workers=args.num_workers, 
                         pin_memory=False, 
                         drop_last=False)
-
-        # # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
-        # if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
-        #     current_aggregator = Mean() # Disable aggregator for first 5 epochs
-        # else:
-        #     current_aggregator = aggregator # Use aggregator for the rest of the epochs
-        
-        # if epoch == lr_milestones[0]:
-        #     current_aggregator = None # Disable aggregator after first milestone
         
         # Train
         train_class_losses, train_total_loss, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, sampler, start_epoch)
@@ -656,7 +657,7 @@ if __name__ == '__main__':
                                                         'snake', 'snake12', 'inat-lt', 'places-lt', 'imagenet-lt'], 
                        default='cifar10', help='Dataset to use')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive', 'adaprogressive'])
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive', 'adaprogressive', 'adapg'])
     parser.add_argument('--sampler_milestones', type=str, default='50,100', help='Milestones for sampler')
     parser.add_argument('--classes_per_stage', type=int, default=3, 
                             help='Number of classes to add per stage (K) for enhanced progressive sampler')
@@ -692,7 +693,7 @@ if __name__ == '__main__':
     parser.add_argument('--wandb_run_id', type=str, default='', help='WandB run ID to resume (optional)')
     parser.add_argument('--seed', type=int, default=42, help='Random seed')
     parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
-                        choices=['cwrm', 'pcwrm', 'facwrm', 'cfacwrm', 'cwrm_bcl'])
+                        choices=['cwrm', 'pcwrm', 'pgcwrm', 'facwrm', 'cfacwrm', 'cwrm_bcl'])
     parser.add_argument('--norm_strategy', type=str, default='none', help='Normalization strategy for FACWRM or CFACWRM', 
                         choices=['inverse_sqrt', 'inverse', 'balanced', 'effective_numbers', 'log_balanced', 'none'])
     args = parser.parse_args()

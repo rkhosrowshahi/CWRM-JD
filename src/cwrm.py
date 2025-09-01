@@ -328,3 +328,103 @@ class ProgressiveClassWiseCrossEntropy(nn.Module):
             progressive_indices = [-1]
         
         return class_wise_losses, progressive_losses_tensor, total_loss, progressive_indices
+
+
+class ProgressiveGroupingClassWiseCrossEntropy(nn.Module):
+    """
+    Progressive Grouping Class-Wise Cross Entropy Loss (PGCWRM).
+    
+    This loss function implements the progressive grouping strategy where:
+    1. Each addition of new classes becomes a separate group
+    2. Each group maintains its own L_p loss term instead of consolidating all previous classes
+    3. Groups are optimized separately before being combined
+    4. Returns [L_p_1, L_p_2, ..., L_p_N, L_1, ..., L_K] for multi-objective optimization
+    
+    Example: If we have classes {0,1,2} then add {3,4,5}, we get:
+    - L_p_1: loss for group {0,1,2}
+    - L_p_2: loss for group {3,4,5} 
+    - L_1, L_2, L_3: individual losses for new classes {6,7,8} in next stage
+    
+    The sampler provides the class structure through get_class_structure().
+    """
+    
+    def __init__(self, objective: nn.Module, num_classes: int):
+        super().__init__()
+        self.num_classes = num_classes
+        self.objective = objective
+    
+    def forward(self, 
+                logits: torch.Tensor, 
+                targets: torch.Tensor,
+                sampler=None,
+                return_present_only: bool = False
+                ) -> torch.Tensor:
+        """
+        Compute progressive grouping class-wise losses.
+        
+        Args:
+            logits: Model predictions [batch_size, num_classes]
+            targets: Ground truth labels [batch_size]
+            sampler: The sampler instance that provides class structure
+            return_present_only: If True, return losses only for active objectives
+            
+        Returns:
+            If return_present_only=False: All class losses [num_classes]
+            If return_present_only=True: Tuple of (all_class_losses, progressive_group_losses, total_loss, present_indices)
+                where progressive_group_losses = [L_p_1, L_p_2, ..., L_p_N, L_1, ..., L_K]
+        """
+        batch_loss = self.objective(logits, targets)  # [batch_size]
+        batch_size = batch_loss.size(0)
+        total_loss = batch_loss.sum() / max(batch_size, 1)
+        
+        # Get class-wise losses for all classes
+        class_wise_losses, present_class_indices = class_wise_loss_reduction(batch_loss, targets, self.num_classes)
+        
+        if not return_present_only:
+            return class_wise_losses
+        
+        # Get class structure from sampler if available
+        if sampler is None or not hasattr(sampler, 'get_class_structure'):
+            # Fallback: treat all present classes as individual objectives
+            present_class_losses = class_wise_losses[present_class_indices]
+            return class_wise_losses, present_class_losses, total_loss, present_class_indices
+        
+        class_structure = sampler.get_class_structure()
+        class_groups = class_structure.get('class_groups', [])
+        current_new_classes = class_structure.get('current_new_classes', [])
+        
+        # Build progressive grouping losses: [L_p_1, L_p_2, ..., L_p_N, L_1, ..., L_K]
+        progressive_group_losses = []
+        progressive_indices = []
+        
+        # 1. Group losses for each class group (L_p_1, L_p_2, ..., L_p_N)
+        for group_idx, group_classes in enumerate(class_groups):
+            # Find which classes from this group are present in current batch
+            present_group_classes = [cls for cls in group_classes if cls in present_class_indices]
+            if present_group_classes:
+                # Get losses for present classes in this group and compute mean
+                group_losses = []
+                for cls in present_group_classes:
+                    if cls < len(class_wise_losses):
+                        group_losses.append(class_wise_losses[cls])
+                
+                if group_losses:
+                    group_loss = torch.stack(group_losses).mean()
+                    progressive_group_losses.append(group_loss)
+                    progressive_indices.append(-group_idx - 1)  # Negative indices for group losses
+        
+        # 2. Individual losses for current new classes (L_1, ..., L_K)
+        for cls in current_new_classes:
+            if cls in present_class_indices and cls < len(class_wise_losses):
+                progressive_group_losses.append(class_wise_losses[cls])
+                progressive_indices.append(cls)
+        
+        # Convert to tensor
+        if progressive_group_losses:
+            progressive_group_losses_tensor = torch.stack(progressive_group_losses)
+        else:
+            # Fallback: use total loss if no progressive structure
+            progressive_group_losses_tensor = total_loss.unsqueeze(0)
+            progressive_indices = [-1]
+        
+        return (class_wise_losses, progressive_group_losses_tensor, total_loss, progressive_indices)

@@ -10,6 +10,7 @@ Traditional multi-class classification uses a single cross-entropy loss computed
 
 - **Class-wise Risk Minimization**: Separate cross-entropy loss computed for each class
 - **Multi-objective Aggregation**: Support for various gradient aggregation methods including custom NUPGrad and PNUPGrad algorithms
+- **Progressive Learning**: Support for both traditional progressive learning and novel progressive grouping (PGCWRM)
 - **Flexible Model Architecture**: ResNet models (18/34/50/101/152) with automatic configuration for different input sizes
 - **Multiple Datasets**: CIFAR-10, CIFAR-100, and Snake species classification (165 classes)
 - **Kaggle Integration**: Automatic dataset download via kagglehub for Snake dataset
@@ -83,7 +84,34 @@ python train.py --dataset cifar10-lt --imb_factor 100 --model resnet18 --epochs 
 python train.py --dataset cifar100-lt --imb_factor 100 --model resnet18 --epochs 200 --batch_size 128 --lr 0.1 --optimizer sgd --aggregator amtl
 ```
 
+**Train with Progressive Grouping (PGCWRM):**
+```bash
+cd examples
+python progressive_grouping_training.py
+```
+
 **Note**: The Snake dataset (~82,000 images, 165 species) will be automatically downloaded from Kaggle on first run. Long-tailed datasets use frequency normalization automatically when imbalance factor is specified.
+
+### Progressive Learning Approaches
+
+This project supports two progressive learning strategies:
+
+#### 1. Traditional Progressive Learning
+- **ProgressiveClassWiseCrossEntropy**: Consolidates all previously trained classes into a single loss term L_p
+- **AdaptiveProgressiveClassSampler**: Intelligently adjusts progression based on class sizes and epoch budget
+
+#### 2. Novel Progressive Grouping (PGCWRM)
+- **ProgressiveGroupingClassWiseCrossEntropy**: Maintains separate loss groups for each stage (L_p_1, L_p_2, ...)
+- **AdaptiveProgressiveGroupingClassSampler**: Each addition of new classes becomes a separate group
+- **Benefits**: Better optimization control, preserved group identity, improved convergence
+- **Key Feature**: Final stage maintains all groups separately instead of consolidating them
+
+**Key Difference**: Instead of L_p = mean({0,1,2,3,4,5}), PGCWRM provides L_p_1 = mean({0,1,2}) and L_p_2 = mean({3,4,5}).
+
+For detailed usage examples, see:
+- `examples/progressive_grouping_training.py` - Complete training script
+- `examples/progressive_grouping_comparison.py` - Comparison between approaches
+- `docs/README_progressive_grouping.md` - Comprehensive documentation
 
 ### Resume from checkpoint
 

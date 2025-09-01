@@ -122,7 +122,7 @@ if __name__ == "__main__":
     parser.add_argument('--dataset', type=str, default='cifar10-lt', help='Dataset to use')
     parser.add_argument('--imb_factor', type=int, default=50, help='Imbalance factor')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive', 'adaprogressive'])
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive', 'adaprogressive', 'adapg'])
     parser.add_argument('--sampler_milestones', type=str, default='50,100', help='Milestones for sampler')
     parser.add_argument('--classes_per_stage', type=int, default=3, help='Number of classes to add per stage (K) for enhanced progressive sampler')
     parser.add_argument('--initial_classes', type=int, default=3, help='Number of initial head classes for enhanced progressive sampler')
@@ -139,7 +139,7 @@ if __name__ == "__main__":
     parser.add_argument('--wd', type=float, default=5e-4, help='Weight decay')
     parser.add_argument('--num_workers', type=int, default=0, help='Number of workers')
     parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
-                        choices=['cwrm', 'pcwrm', 'facwrm', 'cfacwrm', 'cwrm_bcl'])
+                        choices=['cwrm', 'pcwrm', 'pgcwrm', 'facwrm', 'cfacwrm', 'cwrm_bcl'])
     parser.add_argument('--norm_strategy', type=str, default='none', help='Normalization strategy', 
                         choices=['none', 'inverse', 'inverse_sqrt', 'balanced', 'effective_numbers', 'log_balanced'])
     args = parser.parse_args()
