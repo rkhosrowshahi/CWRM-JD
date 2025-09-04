@@ -184,9 +184,10 @@ class ClassWiseCrossEntropyAndBCL(nn.Module):
         if return_present_only:
             losses = class_wise_losses[present_class_indices]
             # Convert scalar BCL loss to 1D tensor for concatenation
-            bcl_loss_tensor = bcl_batch_loss.unsqueeze(0)
-            losses = torch.cat([losses, bcl_loss_tensor], dim=0)
-            return class_wise_losses, losses, total_loss, present_class_indices
+            # bcl_loss_tensor = bcl_batch_loss.unsqueeze(0)
+            # losses = torch.cat([losses, bcl_loss_tensor], dim=0)
+
+            return class_wise_losses, losses, total_loss, present_class_indices, bcl_batch_loss
         
         return class_wise_losses
 
@@ -248,10 +249,15 @@ class ProgressiveClassWiseCrossEntropy(nn.Module):
     The sampler provides the class structure through get_class_structure().
     """
     
-    def __init__(self, objective: nn.Module, num_classes: int):
+    def __init__(self, objective: nn.Module, num_classes: int, use_dynamic_weighting: bool = False, 
+                 epsilon: float = 1e-4, w_min: float = 0.1, w_max: float = 0.9):
         super().__init__()
         self.num_classes = num_classes
         self.objective = objective
+        self.use_dynamic_weighting = use_dynamic_weighting
+        self.epsilon = epsilon
+        self.w_min = w_min
+        self.w_max = w_max
     
     def forward(self, 
                 logits: torch.Tensor, 
@@ -327,6 +333,30 @@ class ProgressiveClassWiseCrossEntropy(nn.Module):
             progressive_losses_tensor = total_loss.unsqueeze(0)
             progressive_indices = [-1]
         
+        # Apply dynamic loss weighting with Bounded Inverse Scaling if enabled
+        if self.use_dynamic_weighting and len(progressive_losses) > 1:
+            # Compute inverse weights for each loss
+            weights = []
+            for loss in progressive_losses:
+                weight = 1.0 / (loss.item() + self.epsilon)
+                weights.append(weight)
+            
+            # Normalize weights and apply bounds
+            total_weight = sum(weights)
+            bounded_weights = []
+            for weight in weights:
+                normalized_weight = weight / total_weight
+                bounded_weight = torch.clamp(torch.tensor(normalized_weight), self.w_min, self.w_max)
+                bounded_weights.append(bounded_weight)
+            
+            # Apply weights to losses
+            weighted_losses = []
+            for i, loss in enumerate(progressive_losses):
+                weighted_loss = loss * bounded_weights[i]
+                weighted_losses.append(weighted_loss)
+            
+            progressive_losses_tensor = torch.stack(weighted_losses)
+        
         return class_wise_losses, progressive_losses_tensor, total_loss, progressive_indices
 
 
@@ -348,10 +378,15 @@ class ProgressiveGroupingClassWiseCrossEntropy(nn.Module):
     The sampler provides the class structure through get_class_structure().
     """
     
-    def __init__(self, objective: nn.Module, num_classes: int):
+    def __init__(self, objective: nn.Module, num_classes: int, use_dynamic_weighting: bool = False, 
+                 epsilon: float = 1e-4, w_min: float = 0.1, w_max: float = 0.9):
         super().__init__()
         self.num_classes = num_classes
         self.objective = objective
+        self.use_dynamic_weighting = use_dynamic_weighting
+        self.epsilon = epsilon
+        self.w_min = w_min
+        self.w_max = w_max
     
     def forward(self, 
                 logits: torch.Tensor, 
@@ -427,4 +462,169 @@ class ProgressiveGroupingClassWiseCrossEntropy(nn.Module):
             progressive_group_losses_tensor = total_loss.unsqueeze(0)
             progressive_indices = [-1]
         
+        # Apply dynamic loss weighting with Bounded Inverse Scaling if enabled
+        if self.use_dynamic_weighting and len(progressive_group_losses) > 1:
+            # Compute inverse weights for each loss
+            weights = []
+            for loss in progressive_group_losses:
+                weight = 1.0 / (loss.item() + self.epsilon)
+                weights.append(weight)
+            
+            # Normalize weights and apply bounds
+            total_weight = sum(weights)
+            bounded_weights = []
+            for weight in weights:
+                normalized_weight = weight / total_weight
+                bounded_weight = torch.clamp(torch.tensor(normalized_weight), self.w_min, self.w_max)
+                bounded_weights.append(bounded_weight)
+
+            print(f'bounded_weights: {bounded_weights}, for progressive grouping losses: {progressive_group_losses}')
+            
+            # Apply weights to losses
+            weighted_losses = []
+            for i, loss in enumerate(progressive_group_losses):
+                weighted_loss = loss * bounded_weights[i]
+                weighted_losses.append(weighted_loss)
+            
+            progressive_group_losses_tensor = torch.stack(weighted_losses)
+            print(f'post-weighted progressive grouping losses: {progressive_group_losses_tensor}')
+        
         return (class_wise_losses, progressive_group_losses_tensor, total_loss, progressive_indices)
+
+
+class ProgressiveGroupingClassWiseCrossEntropyAndBCL(nn.Module):
+    """
+    Progressive Grouping Class-Wise Cross Entropy Loss with Balanced Contrastive Learning (PGCWRM + BCL).
+
+    This loss function combines the progressive grouping strategy with balanced contrastive learning:
+    1. Each addition of new classes becomes a separate group
+    2. Each group maintains its own L_p loss term instead of consolidating all previous classes
+    3. Groups are optimized separately before being combined
+    4. Returns [L_p_1, L_p_2, ..., L_p_N, L_1, ..., L_K] for multi-objective optimization
+
+    The sampler provides the class structure through get_class_structure().
+    """
+
+    def __init__(self, ce_objective: nn.Module, bcl_objective: nn.Module, num_classes: int, 
+                 use_dynamic_weighting: bool = False, epsilon: float = 1e-4, w_min: float = 0.1, w_max: float = 0.9):
+        super().__init__()
+        self.num_classes = num_classes
+        self.ce_objective = ce_objective
+        self.bcl_objective = bcl_objective
+        self.use_dynamic_weighting = use_dynamic_weighting
+        self.epsilon = epsilon
+        self.w_min = w_min
+        self.w_max = w_max
+
+    def forward(self,
+                logits: torch.Tensor,
+                targets: torch.Tensor,
+                centers: torch.Tensor,
+                features: torch.Tensor,
+                targets_bcl: torch.Tensor,
+                sampler=None,
+                return_present_only: bool = False
+                ) -> torch.Tensor:
+        """
+        Compute progressive grouping class-wise losses with balanced contrastive learning.
+
+        Args:
+            logits: Model predictions [batch_size, num_classes]
+            targets: Ground truth labels [batch_size]
+            centers: Centers for BCL [num_classes, feat_dim]
+            features: Features for BCL [batch_size, feat_dim]
+            targets: Ground truth labels [batch_size]
+            sampler: The sampler instance that provides class structure
+            return_present_only: If True, return losses only for active objectives
+
+        Returns:
+            If return_present_only=False: All class losses [num_classes]
+            If return_present_only=True: Tuple of (all_class_losses, progressive_group_losses, total_loss, present_indices)
+                where progressive_group_losses = [L_p_1, L_p_2, ..., L_p_N, L_1, ..., L_K]
+        """
+        # Compute CE and BCL losses
+        ce_batch_loss = self.ce_objective(logits, targets)  # [batch_size]
+        bcl_batch_loss = self.bcl_objective(centers, features, targets_bcl)  # scalar
+
+        batch_size = ce_batch_loss.size(0)
+        total_loss = ce_batch_loss.sum() / max(batch_size, 1)
+
+        # Get class-wise losses for all classes (based on CE loss)
+        class_wise_losses, present_class_indices = class_wise_loss_reduction(ce_batch_loss, targets, self.num_classes)
+
+        if not return_present_only:
+            return class_wise_losses
+
+        # Get class structure from sampler if available
+        # print(sampler.get_class_structure())
+        if sampler is None or not hasattr(sampler, 'get_class_structure'):
+            # Fallback: treat all present classes as individual objectives
+            present_class_losses = class_wise_losses[present_class_indices]
+            # Convert scalar BCL loss to 1D tensor for concatenation
+            bcl_loss_tensor = bcl_batch_loss.unsqueeze(0)
+            losses = torch.cat([present_class_losses, bcl_loss_tensor], dim=0)
+            # Return None for bounded_weights in fallback case
+            return class_wise_losses, losses, total_loss, present_class_indices, bcl_batch_loss
+
+        class_structure = sampler.get_class_structure()
+        class_groups = class_structure.get('class_groups', [])
+        class_individual = class_structure.get('class_individual', [])
+
+        # Build progressive grouping losses: [L_p_1, L_p_2, ..., L_p_N, L_1, ..., L_K]
+        progressive_group_losses = []
+        progressive_indices = []
+
+        # 1. Group losses for each class group (L_p_1, L_p_2, ..., L_p_N)
+        for group_idx, group_classes in enumerate(class_groups):
+            # Find which classes from this group are present in current batch
+            present_group_classes = [cls for cls in group_classes if cls in present_class_indices]
+            if present_group_classes:
+                # Get losses for present classes in this group and compute mean
+                group_losses = []
+                for cls in present_group_classes:
+                    if cls < len(class_wise_losses):
+                        group_losses.append(class_wise_losses[cls])
+
+                if group_losses:
+                    group_loss = torch.stack(group_losses).mean()
+                    progressive_group_losses.append(group_loss)
+                    progressive_indices.append(-group_idx - 1)  # Negative indices for group losses
+
+        # 2. Individual losses for current new classes (L_1, ..., L_K)
+        if len(class_individual) > 0:
+            for cls in class_individual:
+                if cls in present_class_indices and cls < len(class_wise_losses):
+                    progressive_group_losses.append(class_wise_losses[cls])
+                    progressive_indices.append(cls)
+
+        # Convert to tensor
+        progressive_group_losses_tensor = torch.stack(progressive_group_losses)
+
+        # Apply dynamic loss weighting with Bounded Inverse Scaling if enabled
+        if self.use_dynamic_weighting:
+            # Compute inverse weights for each loss
+            weights = []
+            for loss in progressive_group_losses:
+                weight = 1.0 / (loss.item() + self.epsilon)
+                weights.append(weight)
+            
+            # Normalize weights and apply bounds
+            total_weight = sum(weights)
+            bounded_weights = []
+            for weight in weights:
+                normalized_weight = weight / total_weight
+                bounded_weight = torch.clamp(torch.tensor(normalized_weight), self.w_min, self.w_max)
+                bounded_weights.append(bounded_weight)
+
+            print(f'bounded_weights: {bounded_weights}, for progressive grouping losses: {progressive_group_losses}')
+            
+            # Apply weights to losses
+            weighted_losses = []
+            for i, loss in enumerate(progressive_group_losses):
+                weighted_loss = loss * bounded_weights[i]
+                weighted_losses.append(weighted_loss)
+            
+            progressive_group_losses_tensor = torch.stack(weighted_losses)
+            print(f'post-weighted progressive grouping losses: {progressive_group_losses_tensor}')
+
+        return (class_wise_losses, progressive_group_losses_tensor, total_loss, progressive_indices, bcl_batch_loss)

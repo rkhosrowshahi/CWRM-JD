@@ -634,6 +634,9 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         train_dataset = IMBALANCECIFAR10(
             root=data_dir, train=True, download=True, transform=transform_train, imb_type='exp', imb_factor=1/imbalance_factor
         )
+        train_dataset_noaug = IMBALANCECIFAR10(
+            root=data_dir, train=True, download=True, transform=transform_test, imb_type='exp', imb_factor=1/imbalance_factor
+        )
         test_dataset = torchvision.datasets.CIFAR10(
             root=data_dir, train=False, download=True, transform=transform_test
         )
@@ -853,4 +856,4 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
     else:
         raise ValueError(f"Unsupported dataset: {dataset_name}. Choose 'cifar10', 'cifar100', 'cifar10-lt', 'cifar100-lt', 'snake', 'snake12', 'inat-lt', or 'places-lt'")
     
-    return train_dataset, test_dataset, num_classes, class_names, input_size
+    return train_dataset, train_dataset_noaug, test_dataset, num_classes, class_names, input_size

@@ -55,9 +55,11 @@ def main(args):
         'criterion': args.criterion,
         'norm_strategy': args.norm_strategy,
         'sampler_milestones': args.sampler_milestones,
-        'classes_per_stage': args.classes_per_stage,
-        'initial_classes': args.initial_classes,
-        'min_epochs_per_stage': args.min_epochs_per_stage
+        'prog_k': args.prog_k,
+        'prog_g': args.prog_g,
+        'reverse_progressive': args.reverse_progressive,
+        'bcl_in_moo': args.bcl_in_moo,
+        'use_dynamic_weighting': args.use_dynamic_weighting
     }
     
     # Define aggregators to test
@@ -71,7 +73,7 @@ def main(args):
                 f"--arch {config['arch']} "
                 f"--batch_size {config['batch_size']} "
                 f"--pretrained --lr {config['lr']} --optimizer {config['optimizer']} "
-                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --sampler_milestones {config['sampler_milestones']} --classes_per_stage {config['classes_per_stage']} --initial_classes {config['initial_classes']} --min_epochs_per_stage {config['min_epochs_per_stage']} "
+                f"--epochs {config['epochs']} --sampler {sampler} --milestones {config['milestones']} --sampler_milestones {config['sampler_milestones']} --prog_k {config['prog_k']} --prog_g {config['prog_g']} "
                 f"--scheduler {config['scheduler']} --wd {config['wd']} --num_workers {config['num_workers']} "
                 f"--criterion {config['criterion']} --norm_strategy {config['norm_strategy']}")
                 
@@ -79,7 +81,12 @@ def main(args):
         base_cmd += " --autoaug"
     if config['cutout']:
         base_cmd += " --cutout"
-    
+    if config['reverse_progressive']:
+        base_cmd += " --reverse_progressive"
+    if config['bcl_in_moo']:
+        base_cmd += " --bcl_in_moo"
+    if config['use_dynamic_weighting']:
+        base_cmd += " --use_dynamic_weighting"
     # Create commands for each aggregator
     commands = []
     for agg in aggregators:
@@ -105,7 +112,9 @@ def main(args):
         print("-" * 50)
         
         for i, command_info in enumerate(commands, 1):
-            cmd_with_seed = command_info["cmd"] + f" --seed {seed}"
+            cmd_with_seed = command_info["cmd"] 
+            if not args.no_seed:
+                cmd_with_seed += f" --seed {seed}"
             desc = f"[Seed {seed}] [{i}/{len(commands)}] {command_info['desc']}"
             run_command(cmd_with_seed, desc)
     
@@ -122,11 +131,13 @@ if __name__ == "__main__":
     parser.add_argument('--dataset', type=str, default='cifar10-lt', help='Dataset to use')
     parser.add_argument('--imb_factor', type=int, default=50, help='Imbalance factor')
     parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive', 'adaprogressive', 'adapg'])
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 
+                                'prog', 'adaprog', 'adaproggrouping', 'adaprogsimgrouping'])
     parser.add_argument('--sampler_milestones', type=str, default='50,100', help='Milestones for sampler')
-    parser.add_argument('--classes_per_stage', type=int, default=3, help='Number of classes to add per stage (K) for enhanced progressive sampler')
-    parser.add_argument('--initial_classes', type=int, default=3, help='Number of initial head classes for enhanced progressive sampler')
-    parser.add_argument('--min_epochs_per_stage', type=int, default=5, help='Minimum epochs per stage for adaptive progressive sampler')
+    parser.add_argument('--prog_k', type=int, default=3, help='Number of classes to add per stage (K) for progressive sampler')
+    parser.add_argument('--prog_g', type=int, default=2, help='Number of groups for progressive sampler')
+    parser.add_argument('--reverse_progressive', default=False, action='store_true', 
+                        help='Reverse progressive sampler order to start from tail classes')
     parser.add_argument('--aggs', type=str, default="none, mean, upgrad, nupgrad, pnupgrad", 
                         help='The list of aggregator names, separated by commas')
     parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
@@ -139,9 +150,12 @@ if __name__ == "__main__":
     parser.add_argument('--wd', type=float, default=5e-4, help='Weight decay')
     parser.add_argument('--num_workers', type=int, default=0, help='Number of workers')
     parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
-                        choices=['cwrm', 'pcwrm', 'pgcwrm', 'facwrm', 'cfacwrm', 'cwrm_bcl'])
+                        choices=['cwrm', 'pcwrm', 'pgcwrm', 'pgcwrm_bcl', 'facwrm', 'cfacwrm', 'cwrm_bcl'])
     parser.add_argument('--norm_strategy', type=str, default='none', help='Normalization strategy', 
                         choices=['none', 'inverse', 'inverse_sqrt', 'balanced', 'effective_numbers', 'log_balanced'])
+    parser.add_argument('--bcl_in_moo', default=False, action='store_true', help='Add BCL to MOO losses')
+    parser.add_argument('--use_dynamic_weighting', default=False, action='store_true', help='Enable dynamic weighting')
+    parser.add_argument('--no_seed', default=False, action='store_true', help='Disable random seed (useful for CE experiments)')
     args = parser.parse_args()
 
     try:

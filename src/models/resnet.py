@@ -218,10 +218,11 @@ class BCLModel(nn.Module):
                 self.fc = NormedLinear(dim_in, num_classes)
             else:
                 self.fc = nn.Linear(dim_in, num_classes)
-            self.head = nn.Sequential(nn.Linear(dim_in, 1024), nn.BatchNorm1d(1024), nn.ReLU(inplace=True),
-                                      nn.Linear(1024, feat_dim))
-            self.head_center = nn.Sequential(nn.Linear(dim_in, 1024), nn.BatchNorm1d(1024), nn.ReLU(inplace=True),
-                                         nn.Linear(1024, feat_dim))
+            dim_mid = 512
+            self.head = nn.Sequential(nn.Linear(dim_in, dim_mid), nn.BatchNorm1d(dim_mid), nn.ReLU(inplace=True),
+                                      nn.Linear(dim_mid, feat_dim))
+            self.head_center = nn.Sequential(nn.Linear(dim_in, dim_mid), nn.BatchNorm1d(dim_mid), nn.ReLU(inplace=True),
+                                         nn.Linear(dim_mid, feat_dim))
 
     def forward(self, x, use_fc=True):
         feat = self.encoder(x)

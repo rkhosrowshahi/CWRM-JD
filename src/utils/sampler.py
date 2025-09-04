@@ -1,7 +1,10 @@
 import numpy as np
 import random
+import copy
+import time
 
 import torch
+from sklearn.cluster import SpectralClustering
 
 class BalancedDatasetSampler(torch.utils.data.sampler.Sampler):
 
@@ -264,8 +267,12 @@ class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
     - Epochs 0-99: Use classes [0, M/3]
     - Epochs 100-199: Use classes [0, 2M/3] 
     - Epochs 200+: Use all classes [0, M]
+    
+    Args:
+        reverse (bool): If True, start with last classes instead of first classes.
+                       This reverses the progressive order from tail to head classes.
     """
-    def __init__(self, dataset, indices=None, num_samples=None, current_epoch=0, milestones=[50, 100]):
+    def __init__(self, dataset, indices=None, num_samples=None, current_epoch=0, milestones=[50, 100], reverse=False):
         # if indices is not provided, all elements in the dataset will be considered
         self.indices = list(range(len(dataset))) if indices is None else indices
         
@@ -273,7 +280,16 @@ class ProgressiveClassSampler(torch.utils.data.sampler.Sampler):
         self.num_samples = len(self.indices) if num_samples is None else num_samples
         
         # Get all unique classes and sort them
-        self.all_classes = sorted(np.unique(dataset.targets).astype(int).tolist())
+        all_classes_sorted = sorted(np.unique(dataset.targets).astype(int).tolist())
+        
+        # Apply reverse ordering if requested
+        self.reverse = reverse
+        if reverse:
+            self.all_classes = list(reversed(all_classes_sorted))
+            print(f"Progressive sampler using reverse order: {self.all_classes[:5]}... (showing first 5)")
+        else:
+            self.all_classes = all_classes_sorted
+        
         self.total_classes = len(self.all_classes)
         self.dataset = dataset
         self.current_epoch = current_epoch
@@ -417,11 +433,15 @@ class AdaptiveProgressiveClassSampler(torch.utils.data.sampler.Sampler):
     - Allocate epoch budget proportionally to class group sizes
     - Dynamically determine milestones and classes per stage
     - Automatically adjust based on remaining classes and epochs
+    
+    Args:
+        reverse (bool): If True, start with tail classes instead of head classes.
+                       This reverses the progressive order from tail to head classes.
     """
     
     def __init__(self, dataset, indices=None, num_samples=None, current_epoch=0,
-                 total_epochs=200, min_epochs_per_stage=10, max_classes_per_stage=3,
-                 initial_classes=None):
+                 total_epochs=200, n_k=3, n_g=2,
+                 initial_classes=None, reverse=False):
         """
         Args:
             dataset: Training dataset
@@ -431,8 +451,8 @@ class AdaptiveProgressiveClassSampler(torch.utils.data.sampler.Sampler):
             total_epochs: Total training epochs available
             min_epochs_per_stage: Minimum epochs to spend on each stage
             max_classes_per_stage: Maximum classes to add per stage
-
             initial_classes: Number of head classes to start with (auto if None)
+            reverse: If True, start with tail classes instead of head classes
         """
         # Basic setup
         self.indices = list(range(len(dataset))) if indices is None else indices
@@ -440,8 +460,8 @@ class AdaptiveProgressiveClassSampler(torch.utils.data.sampler.Sampler):
         self.dataset = dataset
         self.current_epoch = current_epoch
         self.total_epochs = total_epochs
-        self.min_epochs_per_stage = min_epochs_per_stage
-        self.max_classes_per_stage = max_classes_per_stage
+        self.n_k = n_k
+        self.n_g = n_g
 
         
         # Get all unique classes and sort by frequency
@@ -451,11 +471,19 @@ class AdaptiveProgressiveClassSampler(torch.utils.data.sampler.Sampler):
             class_counts[cls] = int(np.sum(np.array(dataset.targets) == cls))
         
         # Sort classes by sample count (descending) - head classes first
-        self.all_classes = sorted(unique_classes, key=lambda x: class_counts[x], reverse=True)
+        all_classes_by_freq = sorted(unique_classes, key=lambda x: class_counts[x], reverse=True)
+        
+        # Apply reverse ordering if requested
+        self.reverse = reverse
+        if reverse:
+            self.all_classes = list(reversed(all_classes_by_freq))
+            print(f"Adaptive progressive sampler using reverse order (tail to head): {self.all_classes[:5]}... (showing first 5)")
+        else:
+            self.all_classes = all_classes_by_freq
+            print(f"Adaptive progressive sampler using normal order (head to tail): {self.all_classes[:5]}... (showing first 5)")
+        
         self.total_classes = len(self.all_classes)
         self.class_counts = class_counts
-        
-        print(f"Classes sorted by frequency: {self.all_classes}")
         print(f"Class counts: {[class_counts[c] for c in self.all_classes]}")
         
         # Categorize classes by frequency groups
@@ -463,7 +491,7 @@ class AdaptiveProgressiveClassSampler(torch.utils.data.sampler.Sampler):
         
         # Auto-determine initial classes if not specified
         if initial_classes is None:
-            self.initial_classes = max(1, min(3, len(self.head_classes)))
+            self.initial_classes = max(1, min(self.n_k, len(self.head_classes)))
         else:
             self.initial_classes = initial_classes
         
@@ -497,14 +525,14 @@ class AdaptiveProgressiveClassSampler(torch.utils.data.sampler.Sampler):
     def _get_active_classes(self):
         """Determine which classes should be active based on current epoch"""
         # Use binary search approach with precomputed phase indices
-        phase_idx = sum(self.current_epoch >= milestone for milestone in self.milestones)
+        phase_idx = sum(self.current_epoch >= milestone for milestone in self.n_k)
         
-        if phase_idx >= len(self.class_thresholds):
+        if phase_idx >= len(self.n_k):
             # Phase 3: Use all classes
             return self.all_classes
         
         # Phase 1 or 2: Use subset of classes
-        num_active = max(1, self.class_thresholds[phase_idx])
+        num_active = max(1, self.n_k)
         return self.all_classes[:num_active]
     
     def _update_weights(self):
@@ -527,10 +555,6 @@ class AdaptiveProgressiveClassSampler(torch.utils.data.sampler.Sampler):
         # Calculate log weights for active classes
         active_class_counts = np.array(active_class_counts)
 
-        per_cls_weights = 1.0 / active_class_counts
-        per_cls_weights = per_cls_weights / per_cls_weights.sum() * len(active_classes)
-        print(f'per_cls_weights with inverse frequency: {per_cls_weights}')
-        
         max_count = active_class_counts.max()
         min_count = active_class_counts.min()
         imbalance_ratio = max_count / min_count
@@ -544,12 +568,11 @@ class AdaptiveProgressiveClassSampler(torch.utils.data.sampler.Sampler):
         # Compute inverse frequencies and apply logarithmic scaling
         inverse_freq = 1.0 / active_class_counts
         per_cls_weights = np.log1p(inverse_freq / inverse_freq.min() * beta)
-        # per_cls_weights = inverse_freq / inverse_freq.sum() * len(active_classes)
-        
         # Create mapping from class index to weight
         class_weight_map = {}
         for i, class_idx in enumerate(active_classes):
             class_weight_map[class_idx] = per_cls_weights[i]
+
         
         # Assign weights to samples
         weights = []
@@ -602,11 +625,15 @@ class AdaptiveProgressiveGroupingClassSampler(torch.utils.data.sampler.Sampler):
     - Maintains separate groups instead of consolidating previous classes
     - Each stage creates a new group
     - get_class_structure() returns class_groups instead of previous_classes
+    
+    Args:
+        reverse (bool): If True, start with tail classes instead of head classes.
+                       This reverses the progressive order from tail to head classes.
     """
     
     def __init__(self, dataset, indices=None, num_samples=None, current_epoch=0,
-                 total_epochs=200, min_epochs_per_stage=10, max_classes_per_stage=3,
-                 initial_classes=None):
+                 total_epochs=200, n_k=3, n_g=2,
+                 initial_classes=None, reverse=False):
         """
         Args:
             dataset: Training dataset
@@ -617,6 +644,7 @@ class AdaptiveProgressiveGroupingClassSampler(torch.utils.data.sampler.Sampler):
             min_epochs_per_stage: Minimum epochs to spend on each stage
             max_classes_per_stage: Maximum classes to add per stage
             initial_classes: Number of head classes to start with (auto if None)
+            reverse: If True, start with tail classes instead of head classes
         """
         # Basic setup
         self.indices = list(range(len(dataset))) if indices is None else indices
@@ -624,8 +652,8 @@ class AdaptiveProgressiveGroupingClassSampler(torch.utils.data.sampler.Sampler):
         self.dataset = dataset
         self.current_epoch = current_epoch
         self.total_epochs = total_epochs
-        self.min_epochs_per_stage = min_epochs_per_stage
-        self.max_classes_per_stage = max_classes_per_stage
+        self.n_k = n_k
+        self.n_g = n_g
 
         
         # Get all unique classes and sort by frequency
@@ -635,7 +663,16 @@ class AdaptiveProgressiveGroupingClassSampler(torch.utils.data.sampler.Sampler):
             class_counts[cls] = int(np.sum(np.array(dataset.targets) == cls))
         
         # Sort classes by sample count (descending) - head classes first
-        self.all_classes = sorted(unique_classes, key=lambda x: class_counts[x], reverse=True)
+        all_classes_by_freq = sorted(unique_classes, key=lambda x: class_counts[x], reverse=True)
+        
+        # Apply reverse ordering if requested
+        self.reverse = reverse
+        if reverse:
+            self.all_classes = list(reversed(all_classes_by_freq))
+            print(f"Adaptive progressive grouping sampler using reverse order (tail to head): {self.all_classes[:5]}... (showing first 5)")
+        else:
+            self.all_classes = all_classes_by_freq
+            print(f"Adaptive progressive grouping sampler using normal order (head to tail): {self.all_classes[:5]}... (showing first 5)")
         self.total_classes = len(self.all_classes)
         self.class_counts = class_counts
         
@@ -647,12 +684,16 @@ class AdaptiveProgressiveGroupingClassSampler(torch.utils.data.sampler.Sampler):
         
         # Auto-determine initial classes if not specified
         if initial_classes is None:
-            self.initial_classes = max(1, min(3, len(self.head_classes)))
+            self.initial_classes = max(1, min(self.n_k, len(self.head_classes)))
         else:
             self.initial_classes = initial_classes
         
         # Generate adaptive progression plan
         self._generate_adaptive_plan()
+        
+        # Create milestones list from adaptive stages for compatibility with STCH
+        self.milestones = [stage['start_epoch'] for stage in self.adaptive_stages if stage['start_epoch'] > 0]
+        print(f"AdaptiveProgressiveGrouping milestones: {self.milestones}")
         
         # Build class to indices mapping
         self.class_to_indices = {}
@@ -967,6 +1008,7 @@ class AdaptiveProgressiveGroupingClassSampler(torch.utils.data.sampler.Sampler):
         
         # Calculate weights for active classes with adaptive balancing
         active_class_counts = []
+        valid_active_classes = []  # Only classes that actually have indices
         self.active_indices = []
         
         for class_idx in self.active_classes:
@@ -974,27 +1016,30 @@ class AdaptiveProgressiveGroupingClassSampler(torch.utils.data.sampler.Sampler):
                 class_indices = self.class_to_indices[class_idx]
                 self.active_indices.extend(class_indices)
                 active_class_counts.append(len(class_indices))
+                valid_active_classes.append(class_idx)
         
         if not active_class_counts:
             return
         
         active_class_counts = np.array(active_class_counts)
         
-        # Adaptive weighting: give more weight to tail classes
-        per_cls_weights = []
-        for i, class_idx in enumerate(self.active_classes):
-            base_weight = 1.0 / active_class_counts[i]
-            
-            per_cls_weights.append(base_weight)
+        max_count = active_class_counts.max()
+        min_count = active_class_counts.min()
+        imbalance_ratio = max_count / min_count
         
-        per_cls_weights = np.array(per_cls_weights)
-        
-        # Normalize and apply log scaling
-        per_cls_weights = np.log1p(per_cls_weights / per_cls_weights.min())
+        # Use a sigmoid-like function to map imbalance ratio to beta
+        # High imbalance ratio -> lower beta (stronger balancing)
+        # Low imbalance ratio -> higher beta (weaker balancing)
+        log_ratio = np.log(imbalance_ratio + 1e-10)  # Avoid log(0)
+        normalized_ratio = 1 / (1 + np.exp(-log_ratio))  # Sigmoid-like scaling
+        beta = self.beta_max - (self.beta_max - self.beta_min) * normalized_ratio
+        # Compute inverse frequencies and apply logarithmic scaling
+        inverse_freq = 1.0 / active_class_counts
+        per_cls_weights = np.log1p(inverse_freq / inverse_freq.min() * beta)
         
         # Create mapping from class index to weight
         class_weight_map = {}
-        for i, class_idx in enumerate(self.active_classes):
+        for i, class_idx in enumerate(valid_active_classes):
             class_weight_map[class_idx] = per_cls_weights[i]
         
         # Assign weights to samples
@@ -1044,6 +1089,440 @@ class AdaptiveProgressiveGroupingClassSampler(torch.utils.data.sampler.Sampler):
         return min(self.num_samples, len(self.active_indices))
 
 
+class AdaptiveProgressiveSimilarityGroupingClassSampler(torch.utils.data.sampler.Sampler):
+    """
+    Adaptive Progressive Similarity Grouping Class Sampler.
+    
+    This sampler implements gradient similarity-based class grouping where:
+    1. Classes are grouped based on gradient similarity rather than frequency
+    2. Gradient similarity is computed using cosine similarity of class-specific gradients
+    3. Spectral clustering is used to form optimal class groups
+    4. Progressive training maintains separate groups for better learning
+    
+    Key advantages over frequency-based grouping:
+    - Reduces gradient conflicts between dissimilar classes
+    - Prevents catastrophic forgetting by grouping similar classes
+    - Optimizes learning efficiency through gradient alignment
+    
+    Args:
+        reverse (bool): If True, start with tail classes instead of head classes.
+                       This reverses the progressive order from tail to head classes.
+    """
+    
+    def __init__(self, dataset, indices=None, num_samples=None, current_epoch=0,
+                 total_epochs=200, n_k=2, n_g=2, reverse=False):
+        """
+        Args:
+            dataset: Training dataset
+            indices: Dataset indices to consider
+            num_samples: Number of samples per epoch
+            current_epoch: Current epoch number
+            total_epochs: Total training epochs available
+            n_k: Minimum epochs to spend on each stage
+            n_g: Maximum classes to add per stage
+            initial_classes: Number of head classes to start with (auto if None)
+            reverse: If True, start with tail classes instead of head classes
+            n_g: Number of groups for spectral clustering (auto if None)
+            gradient_computation_epochs: Number of epochs to compute gradients for similarity
+            model: Model for gradient computation (required for similarity computation)
+            criterion: Loss criterion for gradient computation
+            optimizer: Optimizer for gradient computation
+            dataloader: Data loader for gradient computation
+        """
+        # Basic setup
+        self.indices = list(range(len(dataset))) if indices is None else indices
+        self.num_samples = len(self.indices) if num_samples is None else num_samples
+        self.dataset = dataset
+        self.current_epoch = current_epoch
+        self.total_epochs = total_epochs
+        self.n_k = n_k
+        self.n_g = n_g
+        # Get all unique classes
+        unique_classes = np.unique(dataset.targets).astype(int).tolist()
+        class_counts = {}
+        for cls in unique_classes:
+            class_counts[cls] = int(np.sum(np.array(dataset.targets) == cls))
+        
+        self.all_classes = unique_classes
+        self.total_classes = len(self.all_classes)
+        self.class_counts = class_counts
+        
+        print(f"AdaptiveProgressiveSimilarityGroupingClassSampler initialized:")
+        print(f"  Total classes: {self.total_classes}")
+        print(f"  Class counts: {[class_counts[c] for c in self.all_classes]}")
+        
+        # Apply reverse ordering if requested
+        self.reverse = reverse
+        if reverse:
+            self.all_classes = list(reversed(self.all_classes))
+            print(f"  Using reverse order (tail to head): {self.all_classes[:5]}... (showing first 5)")
+        else:
+            print(f"  Using normal order (head to tail): {self.all_classes[:5]}... (showing first 5)")
+        
+        # Build class to indices mapping
+        self.class_to_indices = {}
+        for idx in self.indices:
+            label = self._get_label(dataset, idx)
+            if label not in self.class_to_indices:
+                self.class_to_indices[label] = []
+            self.class_to_indices[label].append(idx)
+        
+        # Sampling parameters
+        self.beta_max = 0.9999
+        self.beta_min = 1e-5
+        
+        # Initialize progression tracking for grouping strategy
+        self.class_groups = []  # List of groups: [{0,1,2}, {3,4,5}, ...]
+        self.current_new_classes = []
+        self.previous_classes = []
+        self.similarity_groups = None  # Will be computed when needed
+        
+        # self.step = total_epochs // ((self.total_classes // self.n_g))
+        # print(f"  Step: {self.step}")
+        # self.milestones = np.linspace(1, total_epochs-60, (self.total_classes // self.n_k) + 1, dtype=int)
+        # exp_space = np.geomspace(1, np.exp(1), (self.total_classes // self.n_k) + 1) - 1
+        # exp_space /= exp_space[-1]
+        # exp_space = exp_space[::-1]
+        # miles = 1 + exp_space * (total_epochs-60)
+        # self.milestones = np.round(miles).astype(int)
+        # self.milestones = [1, 2, 5, 6, 7, 8]
+        self.milestones = [1, 50, 90, 120, 150]
+        print(f"  Progression milestones: {self.milestones}")
+        
+        self.active_classes = self.all_classes[:self.n_k]
+        self._update_weights()
+        
+
+    def cluster_classes(self, n_classes, n_groups, model=None, optimizer=None, criterion=None, dataloader=None):
+        """
+        Cluster a specific set of classes using gradient similarity.
+        
+        Args:
+            n_classes: Number of classes to cluster
+            n_groups: Number of groups to cluster
+            
+        Returns:
+            List of groups, where each group is a list of class indices
+        """
+        """
+        Compute class groups based on gradient similarity.
+        
+        This method implements the gradient similarity computation and clustering
+        as described in the user's example.
+        """
+        
+        print(f"\n=== Computing Gradient Similarity Groups ===")
+        
+        model.eval()
+        
+        # Initialize gradient storage
+        all_labels_grads_dict = {i: [0, 0] for i in range(n_classes)} # [gradient, count]
+        for data in dataloader:
+                inputs, targets = data
+                
+                if isinstance(inputs, list):
+                    cls_inputs = inputs[0]
+                else:
+                    cls_inputs = inputs
+                
+                cls_inputs, targets = cls_inputs.cuda(), targets.cuda()
+                
+                # Get model outputs
+                logits = model(cls_inputs, use_fc=True)
+                
+                # Get classified data by label
+                param_dict = {'outputs': logits, 'targets': targets, 'n_classes': n_classes}
+                label_lib, label_dict, label_count, outputs_classified_by_label, targets_classified_by_label = self._get_classified_data(param_dict)
+                
+                # Compute loss for each class
+                loss_list = []
+                for i, output_each_class in enumerate(outputs_classified_by_label):
+                    temp_loss = criterion(outputs_classified_by_label[i], targets_classified_by_label[i])
+                    loss_i = temp_loss * label_count[label_lib[i]]
+                    loss_list.append(loss_i)
+                
+                # Compute gradients for each class
+                for i, label in enumerate(label_lib):
+                    if label not in all_labels_grads_dict:
+                        break
+                    optimizer.zero_grad()
+                    loss_i = loss_list[i]
+                    loss_i.backward(retain_graph=True)
+                    
+                    # Extract gradients (excluding classifier layers)
+                    count = 0
+                    for name, parms in model.named_parameters():
+                        name_list = name.split('.')
+                        # Skip classifier layers
+                        if 'fc' in name_list or 'head' in name_list or 'head_center' in name_list:
+                            continue
+                        
+                        if parms.grad is None:
+                            continue
+                            
+                        parms_deepcopy = copy.deepcopy(parms.grad).cpu()
+                        reshaped_tensor = parms_deepcopy.reshape(-1)
+                        
+                        if count == 0:
+                            reshaped_vector_of_model = reshaped_tensor
+                        else:
+                            reshaped_vector_of_model = torch.cat((reshaped_vector_of_model, reshaped_tensor), 0)
+                        count = count + 1
+                    
+                    # Accumulate gradients
+                    all_labels_grads_dict[label][0] += reshaped_vector_of_model
+                    all_labels_grads_dict[label][1] += label_count[label]
+        
+        # Compute average gradients
+        all_labels_avg_grads_dict = {i: 0 for i in range(n_classes)}
+        all_label_grads_list = []
+        
+        for i in range(n_classes):
+            if all_labels_grads_dict[i][1] > 0:  # Check if we have samples for this class
+                all_labels_avg_grads_dict[i] = all_labels_grads_dict[i][0] / all_labels_grads_dict[i][1]
+                all_label_grads_list.append(all_labels_avg_grads_dict[i].unsqueeze(0))
+            else:
+                # Handle classes with no samples
+                print(f"Warning: No samples found for class {i}")
+                all_label_grads_list.append(torch.zeros(1, 1000))  # Dummy gradient
+        
+        all_label_grads_matrix = torch.cat(all_label_grads_list, dim=0)
+        
+        # Compute similarity matrix
+        sim_cal_start_time = time.time()
+        A = torch.mm(all_label_grads_matrix, all_label_grads_matrix.T)
+        a_norm = torch.norm(all_label_grads_matrix, dim=1, keepdim=True)
+        B = torch.mm(a_norm, a_norm.T)
+        affinity_matrix = torch.div(A, B)
+        affinity_matrix = affinity_matrix.numpy()
+        
+        # Normalize affinity matrix to [0, 1] range
+        affinity_matrix = (affinity_matrix + 1) / 2
+        
+        print(f"  Computed similarity matrix shape: {affinity_matrix.shape}")
+        print(f"  Similarity matrix range: [{affinity_matrix.min():.4f}, {affinity_matrix.max():.4f}]")
+        
+        # Perform spectral clustering
+        try:
+            spectral_clustering = SpectralClustering(
+                n_clusters=n_groups, 
+                affinity='precomputed',
+                assign_labels='cluster_qr',
+                random_state=42
+            )
+            partition_results = spectral_clustering.fit_predict(affinity_matrix)
+        except Exception as e:
+            print(f"Warning: Spectral clustering failed ({e}). Using fallback grouping.")
+            return self._fallback_frequency_grouping()
+        
+        # Organize classes into groups
+        new_groups = [[] for _ in range(n_groups)]
+        for idx, group_idx in enumerate(partition_results):
+            new_groups[group_idx].append(idx)
+        
+        return new_groups
+    
+    def _get_classified_data(self, param_dict):
+        """Helper function to classify data by labels"""
+        outputs = param_dict['outputs']
+        targets = param_dict['targets']
+        n_classes = param_dict['n_classes']
+        # Get unique labels in this batch
+        unique_labels = torch.unique(targets)
+        unique_labels = unique_labels[unique_labels < n_classes]
+        label_lib = unique_labels.cpu().numpy().tolist()
+        
+        # Create label dictionary
+        label_dict = {label: i for i, label in enumerate(label_lib)}
+        
+        # Count samples per label
+        label_count = {}
+        outputs_classified_by_label = []
+        targets_classified_by_label = []
+        
+        for label in label_lib:
+            mask = targets == label
+            label_count[label] = mask.sum().item()
+            outputs_classified_by_label.append(outputs[mask])
+            targets_classified_by_label.append(targets[mask])
+        
+        return label_lib, label_dict, label_count, outputs_classified_by_label, targets_classified_by_label
+    
+
+    def _update_class_progression(self, current_epoch, model=None, optimizer=None, criterion=None, dataloader=None):
+        """Determine which classes are in which groups based on current epoch"""
+        print(f"  Current epoch: {current_epoch}")
+        current_stage = 'skip'
+        for i in range(len(self.milestones)):
+            if current_epoch == self.milestones[i]:
+                if current_epoch == 1:
+                    current_stage = 'initial'
+                # elif current_epoch == self.milestones[-1]:
+                #     current_stage = 'consolidation'
+                elif current_epoch == self.milestones[i]:
+                    current_stage = 'progressive'
+                break
+        print(f"  Current stage: {current_stage}")
+        if current_stage == 'initial':
+            # Initial stage: each class is a separate group
+            self.class_groups = []
+            self.current_new_classes = self.all_classes[:self.n_k]
+            
+            print(f"  Initial stage: {self.n_k} classes as separate groups")
+            print(f"  New classes (individual): {self.current_new_classes}")
+            
+        elif current_stage == 'progressive':
+            # Progressive stage: add new classes and potentially cluster previous ones
+            active_classes_size = len(self.active_classes)
+            new_classes = self.all_classes[active_classes_size:active_classes_size + self.n_k]
+            previous_classes = self.all_classes[:active_classes_size]
+            
+            if len(previous_classes) > 0:
+                # Need to cluster previous classes
+                print(f"  Clustering {len(previous_classes)} previous classes into {self.n_g} groups")
+                
+                # Compute similarity groups for previous classes
+                # n_classes_to_cluster = len(previous_classes)
+                n_classes_to_cluster = len(previous_classes)
+                self.class_groups = self.cluster_classes(n_classes=n_classes_to_cluster, n_groups=self.n_g, model=model, optimizer=optimizer, criterion=criterion, dataloader=dataloader)
+
+            self.class_groups.append(new_classes)
+            
+            # New classes are always separate
+            # self.current_new_classes = new_classes
+            self.current_new_classes = []
+            self.previous_classes = previous_classes + new_classes
+
+            self.active_classes = []
+            for group in self.class_groups:
+                self.active_classes.extend(group)
+            self.active_classes.extend(self.current_new_classes)
+            
+            print(f"  Grouping classes {self.previous_classes} grouped into: {self.class_groups}")
+            print(f"  New classes (individual): {self.current_new_classes}")
+            
+        # elif current_stage == 'consolidation':
+        #     # Final stage: cluster all classes
+        #     print(f"  Final consolidation: clustering all {len(self.all_classes)} classes into {self.n_g + self.n_k} groups")
+            
+        #     self.class_groups = self.cluster_classes(n_classes=self.total_classes, n_groups=self.n_g + self.n_k, model=model, optimizer=optimizer, criterion=criterion, dataloader=dataloader)
+        #     self.current_new_classes = []
+        #     self.previous_classes = self.all_classes
+
+        #     self.active_classes = []
+        #     for group in self.class_groups:
+        #         self.active_classes.extend(group)
+        #     self.active_classes.extend(self.current_new_classes)
+            
+        #     print(f"  All classes {self.all_classes} grouped into: {self.class_groups}")
+        
+        else:
+            pass
+        
+        print(f"  Total active classes: {self.active_classes}")
+        print(f"  Total groups: {self.n_g}")
+        print(f"  Previous classes: {self.previous_classes}")
+        print(f"  Previous classes Groups: {self.class_groups}")
+        print(f"  Individual new classes: {len(self.current_new_classes)}")
+    
+    def get_class_structure(self):
+        """Return current class structure for the PGCWRM criterion"""
+        return {
+            'class_groups': self.class_groups,
+            'class_individual': self.current_new_classes,
+            'active_classes': self.active_classes
+        }
+    
+    def _update_weights(self):
+        """Update sampling weights based on active classes"""
+        if not self.active_classes:
+            return
+        
+        print(f"Active classes: {self.active_classes} ({len(self.active_classes)}/{self.total_classes})")
+        
+        # Calculate weights for active classes with adaptive balancing
+        active_class_counts = []
+        valid_active_classes = []  # Only classes that actually have indices
+        self.active_indices = []
+        
+        for class_idx in self.active_classes:
+            if class_idx in self.class_to_indices:
+                class_indices = self.class_to_indices[class_idx]
+                self.active_indices.extend(class_indices)
+                active_class_counts.append(len(class_indices))
+                valid_active_classes.append(class_idx)
+        
+        if not active_class_counts:
+            return
+        
+        active_class_counts = np.array(active_class_counts)
+        
+        max_count = active_class_counts.max()
+        min_count = active_class_counts.min()
+        imbalance_ratio = max_count / min_count
+        
+        # Use a sigmoid-like function to map imbalance ratio to beta
+        # High imbalance ratio -> lower beta (stronger balancing)
+        # Low imbalance ratio -> higher beta (weaker balancing)
+        log_ratio = np.log(imbalance_ratio + 1e-10)  # Avoid log(0)
+        normalized_ratio = 1 / (1 + np.exp(-log_ratio))  # Sigmoid-like scaling
+        beta = self.beta_max - (self.beta_max - self.beta_min) * normalized_ratio
+        # Compute inverse frequencies and apply logarithmic scaling
+        inverse_freq = 1.0 / active_class_counts
+        per_cls_weights = np.log1p(inverse_freq / inverse_freq.min() * beta)
+        
+        # Create mapping from class index to weight
+        class_weight_map = {}
+        for i, class_idx in enumerate(valid_active_classes):
+            class_weight_map[class_idx] = per_cls_weights[i]
+        
+        # Assign weights to samples
+        weights = []
+        sample_indices = []
+        
+        for idx in self.active_indices:
+            label = self._get_label(self.dataset, idx)
+            weights.append(class_weight_map[label])
+            sample_indices.append(idx)
+        
+        self.sample_indices = sample_indices
+        self.weights = torch.DoubleTensor(weights)
+        
+        print(f"Class counts: {[self.class_counts[c] for c in self.active_classes]}")
+        print(f"Per-class weights: {per_cls_weights}")
+        print(f"Total active samples: {len(self.active_indices)}")
+    
+    def update(self, epoch, model=None, optimizer=None, criterion=None, dataloader=None):
+        """Update the current epoch and recalculate class progression and weights"""
+        self.current_epoch = epoch
+        self._update_class_progression(current_epoch=epoch, model=model, optimizer=optimizer, criterion=criterion, dataloader=dataloader)
+        self._update_weights()
+    
+    def _get_label(self, dataset, idx):
+        return dataset.targets[idx]
+    
+    def __iter__(self):
+        if not hasattr(self, 'sample_indices') or not self.sample_indices:
+            return iter([])
+        
+        # Sample from active indices with replacement
+        num_samples_to_draw = min(self.num_samples, len(self.sample_indices))
+        sampled_positions = torch.multinomial(
+            self.weights, 
+            num_samples_to_draw, 
+            replacement=True
+        ).tolist()
+        
+        # Map positions back to actual dataset indices
+        sampled_indices = [self.sample_indices[pos] for pos in sampled_positions]
+        return iter(sampled_indices)
+    
+    def __len__(self):
+        if not hasattr(self, 'active_indices'):
+            return 0
+        return min(self.num_samples, len(self.active_indices))
+
+
 def get_sampler(sampler_name):
     if sampler_name == 'ib':
         return ClassAwareSampler
@@ -1055,11 +1534,13 @@ def get_sampler(sampler_name):
         return CBEffectNumSampler
     elif sampler_name == 'cbc':
         return CBConditionalSampler
-    elif sampler_name == 'progressive':
+    elif sampler_name == 'prog':
         return ProgressiveClassSampler
-    elif sampler_name == 'adaprogressive':
+    elif sampler_name == 'adaprog':
         return AdaptiveProgressiveClassSampler
-    elif sampler_name == 'adapg':
+    elif sampler_name == 'adaproggrouping':
         return AdaptiveProgressiveGroupingClassSampler
+    elif sampler_name == 'adaprogsimgrouping':
+        return AdaptiveProgressiveSimilarityGroupingClassSampler
     else:
-        return None
+        raise ValueError(f'Unsupported sampler: {sampler_name}')
