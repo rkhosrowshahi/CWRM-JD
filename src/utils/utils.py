@@ -1,4 +1,5 @@
 import numpy as np
+from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -6,7 +7,7 @@ from torch.optim.lr_scheduler import LambdaLR, ReduceLROnPlateau, SequentialLR
 import torchvision
 from collections import Counter
 from .scheduler import WarmupMultiStepLR, WarmupCosineAnnealingLR
-from ..models.resnet import resnet20, resnet32, resnet56
+from ..models.resnet import BCLModel, resnet20, resnet32, resnet56
 
 
 
@@ -146,21 +147,25 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
     Returns:
         Configured PyTorch model
     """
-    init_weights = "DEFAULT" if pretrained else None
+    init_weights = None
     # Initialize model with appropriate weights
     if type == 'resnet18':
         model = torchvision.models.resnet18(weights=init_weights)
-
     elif type == 'resnet20':
         model = resnet20(weights=init_weights)
+        model.fc = nn.Linear(64, num_classes)
     elif type == 'resnet32':
         model = resnet32(weights=init_weights)
+        model.fc = nn.Linear(64, num_classes)
+    elif type == 'resnet32_bcl':
+        model = BCLModel(name='resnet32', num_classes=num_classes, head='mlp', use_norm=True)
     elif type == 'resnet34':
         model = torchvision.models.resnet34(weights=init_weights)
     elif type == 'resnet50':
         model = torchvision.models.resnet50(weights=init_weights)
     elif type == 'resnet56':
         model = resnet56(weights=init_weights)
+        model.fc = nn.Linear(64, num_classes)
     elif type == 'resnet101':
         model = torchvision.models.resnet101(weights=init_weights)
     elif type == 'resnet152':
@@ -180,15 +185,10 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
         if type in ['resnet18', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 'resnext50_32x4d', 'resnext101_32x4d', 'resnext101_64x4d']:
             model.conv1 = nn.Conv2d(3, 64, kernel_size=3, stride=1, padding=1, bias=False)
             model.maxpool = nn.Identity()  # Remove maxpool for CIFAR
-    elif input_size == 224:
-        # Keep original configuration for larger images (like 224x224 for snake dataset)
-        # The model already has the correct configuration for ImageNet-sized inputs
-        pass
+             # Modify final layer for number of classes
+            model.fc = nn.Linear(model.fc.in_features, num_classes)
     else:
         raise ValueError(f'Unsupported input size: {input_size}, only 32 or 224 are supported')
-    
-    # Modify final layer for number of classes
-    model.fc = nn.Linear(model.fc.in_features, num_classes)
     
     return model
 
@@ -369,3 +369,131 @@ def categorize_classes_by_sample_count(class_counts):
             few_classes.append(class_id)
     
     return many_classes, medium_classes, few_classes
+
+
+def evaluate(model, test_loader, criterion, device, num_classes, many_classes=None, medium_classes=None, few_classes=None):
+    """Evaluate the model on test set."""
+    model.eval()
+    
+    test_total_loss = AverageMeter('CE_Loss', ':.4e')
+    test_class_losses = torch.zeros(num_classes, device=device)
+    top1 = AverageMeter('Acc@1', ':6.2f')
+
+    all_preds = []
+    all_targets = []
+    
+    num_batches = len(test_loader)
+    
+    with torch.no_grad():
+        for inputs, targets in test_loader:
+            inputs, targets = inputs.to(device), targets.to(device)
+            batch_size = targets.size(0)
+            logits = model(inputs, return_logits=True)
+
+            losses = criterion(logits, targets)
+            
+            test_total_loss.update(losses.mean().item(), batch_size)
+            test_class_losses += losses
+            
+            # Compute accuracy
+            _, pred = logits.max(1)
+            
+            all_preds.extend(pred.cpu().numpy())
+            all_targets.extend(targets.cpu().numpy())
+            
+            top1.update(accuracy(logits, targets, topk=(1,))[0], targets.size(0))
+    
+    # Average losses over epoch
+    test_class_losses /= num_batches
+
+    cf = confusion_matrix(all_targets, all_preds).astype(float)
+    cls_cnt = cf.sum(axis=1)
+    cls_hit = np.diag(cf)
+    cls_acc = cls_hit / cls_cnt
+
+    balanced_top1 = float(balanced_accuracy_score(all_targets, all_preds) * 100.0)
+    
+    # Calculate F1 score
+    f1 = float(f1_score(all_targets, all_preds, average='weighted') * 100.0)
+    
+    # Calculate group-wise accuracies if class categories are provided
+    many_acc = medium_acc = few_acc = None
+    
+    if many_classes is not None and medium_classes is not None and few_classes is not None:
+        try:
+            # Calculate Many classes accuracy (>100 samples) with bounds checking
+            if len(many_classes) > 0:
+                many_accuracies = [cls_acc[i] for i in many_classes if 0 <= i < num_classes and not np.isnan(cls_acc[i])]
+                many_acc = float(np.mean(many_accuracies) * 100.0) if len(many_accuracies) > 0 else 0.0
+            else:
+                many_acc = 0.0
+                
+            # Calculate Medium classes accuracy (20-100 samples) with bounds checking
+            if len(medium_classes) > 0:
+                medium_accuracies = [cls_acc[i] for i in medium_classes if 0 <= i < num_classes and not np.isnan(cls_acc[i])]
+                medium_acc = float(np.mean(medium_accuracies) * 100.0) if len(medium_accuracies) > 0 else 0.0
+            else:
+                medium_acc = 0.0
+                
+            # Calculate Few classes accuracy (<20 samples) with bounds checking
+            if len(few_classes) > 0:
+                few_accuracies = [cls_acc[i] for i in few_classes if 0 <= i < num_classes and not np.isnan(cls_acc[i])]
+                few_acc = float(np.mean(few_accuracies) * 100.0) if len(few_accuracies) > 0 else 0.0
+            else:
+                few_acc = 0.0
+                
+        except (RuntimeError, IndexError, ValueError) as e:
+            print(f"Warning: Error calculating group accuracies: {e}")
+            many_acc = medium_acc = few_acc = 0.0
+    else:
+        many_acc = medium_acc = few_acc = 0.0
+
+    acc1 = float(top1.avg)
+    test_total_loss = test_total_loss.avg
+    
+    return {
+        'class_losses': test_class_losses, 'total_loss': test_total_loss, 'total_accuracy': acc1, 
+        'many_accuracy': many_acc, 'medium_accuracy': medium_acc, 'few_accuracy': few_acc, 
+        'balanced_accuracy': balanced_top1, 'f1': f1, 'class_accuracies': cls_acc
+    }
+
+
+class AverageMeter(object):
+    """Computes and stores the average and current value"""
+
+    def __init__(self, name, fmt=':f'):
+        self.name = name
+        self.fmt = fmt
+        self.reset()
+
+    def reset(self):
+        self.val = 0
+        self.avg = 0
+        self.sum = 0
+        self.count = 0
+
+    def update(self, val, n=1):
+        self.val = val
+        self.sum += val * n
+        self.count += n
+        self.avg = self.sum / self.count
+
+    def __str__(self):
+        fmtstr = '{name} {val' + self.fmt + '} ({avg' + self.fmt + '})'
+        return fmtstr.format(**self.__dict__)
+
+def accuracy(output, target, topk=(1,)):
+    """Computes the accuracy over the k top predictions for the specified values of k"""
+    with torch.no_grad():
+        maxk = max(topk)
+        batch_size = target.size(0)
+
+        _, pred = output.topk(maxk, 1, True, True)
+        pred = pred.t()
+        correct = pred.eq(target.view(1, -1).expand_as(pred)).contiguous()
+
+        res = []
+        for k in topk:
+            correct_k = correct[:k].view(-1).float().sum(0, keepdim=True)
+            res.append(correct_k.mul_(100.0 / batch_size))
+        return res

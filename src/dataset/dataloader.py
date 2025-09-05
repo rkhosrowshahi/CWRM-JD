@@ -553,7 +553,7 @@ def check_class_distribution(targets: torch.Tensor, num_classes: int) -> bool:
             return False
     return True
 
-def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: int = 50, autoaug: bool = False, cutout: bool = False):
+def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: int = 50, autoaug: bool = False, cutout: bool = False, arch: str = 'resnet32'):
     """Load CIFAR-10, CIFAR-100, CIFAR-10-LT, CIFAR-100-LT, or Snake dataset with appropriate transforms.
     
     Args:
@@ -561,7 +561,7 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         data_dir: Directory to store/load the dataset
         imbalance_factor: For long-tailed datasets, factor controlling class imbalance (higher = more imbalanced)
     """
-    
+    train_dataset_noaug = None
     if dataset_name.lower() == 'cifar10':
         # CIFAR-10 normalization values
         # Mean and std calculated from CIFAR-10 training set
@@ -607,7 +607,22 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
             transform_list.append(Cutout(n_holes=1, length=16))
         transform_list.append(transforms.Normalize(cifar10_mean, cifar10_std))
 
-        transform_train = transforms.Compose(transform_list)
+        transform_train = []
+        if 'bcl' in arch:
+            augmentation_sim_cifar = [
+                transforms.RandomResizedCrop(size=32, scale=(0.2, 1.)),
+                transforms.RandomHorizontalFlip(),
+                transforms.RandomApply([
+                    transforms.ColorJitter(0.4, 0.4, 0.4, 0.1)
+                ], p=0.8),
+                transforms.RandomGrayscale(p=0.2),
+                # transforms.RandomApply([moco.loader.GaussianBlur([.1, 2.])], p=0.5),
+                transforms.ToTensor(),
+                transforms.Normalize((0.4914, 0.4822, 0.4465), (0.2023, 0.1994, 0.2010)),
+            ]
+            transform_train = [transforms.Compose(transform_list), transforms.Compose(augmentation_sim_cifar)]
+        else:
+            transform_train = transforms.Compose(transform_list)
         
         transform_test = transforms.Compose([
             transforms.ToTensor(),
@@ -618,6 +633,10 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         # Train set: long-tailed, Test set: original balanced
         train_dataset = IMBALANCECIFAR10(
             root=data_dir, train=True, download=True, transform=transform_train, imb_type='exp', imb_factor=1/imbalance_factor
+        )
+        if train_dataset_noaug is None:
+            train_dataset_noaug = IMBALANCECIFAR10(
+            root=data_dir, train=True, download=True, transform=transform_test, imb_type='exp', imb_factor=1/imbalance_factor
         )
         test_dataset = torchvision.datasets.CIFAR10(
             root=data_dir, train=False, download=True, transform=transform_test
@@ -683,11 +702,12 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         train_dataset = IMBALANCECIFAR100(
             root=data_dir, train=True, download=True, transform=transform_train, imb_type='exp', imb_factor=1/imbalance_factor
         ) # Legacy IMBALANCECIFAR100
-        # train_dataset = CIFAR100LTDataset(
-        #     root=data_dir, train=True, transform=transform_train, imbalance_factor=imbalance_factor
-        # ) # New CIFAR100LTDataset
         test_dataset = torchvision.datasets.CIFAR100(
             root=data_dir, train=False, download=True, transform=transform_test
+        )
+        if train_dataset_noaug is None:
+            train_dataset_noaug = IMBALANCECIFAR100(
+            root=data_dir, train=True, download=True, transform=transform_test, imb_type='exp', imb_factor=1/imbalance_factor
         )
         # Get the number of classes and class names from the dataset
         num_classes = 100
@@ -838,4 +858,4 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
     else:
         raise ValueError(f"Unsupported dataset: {dataset_name}. Choose 'cifar10', 'cifar100', 'cifar10-lt', 'cifar100-lt', 'snake', 'snake12', 'inat-lt', or 'places-lt'")
     
-    return train_dataset, test_dataset, num_classes, class_names, input_size
+    return train_dataset, train_dataset_noaug, test_dataset, num_classes, class_names, input_size

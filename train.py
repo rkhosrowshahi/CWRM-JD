@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Multi-Objective ResNet-18 Training on CIFAR with Intra-Class Cross-Entropy
 
@@ -16,22 +15,24 @@ import torch
 import torch.nn as nn
 import wandb
 import logging
+from torch.utils.data import DataLoader
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
+from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
+from src.objectives.bcl import BalSCL
+from src.progressive import ProgressiveClassAddition
 from src.dataset.dataloader import get_dataset
 from src.jd import NUPGrad, PNUPGrad, RobustAlignedMTL, AdaptiveAlignedMTL, RobustPCGrad
-from sklearn.metrics import balanced_accuracy_score, f1_score
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
 from src.utils.sampler import get_sampler
-from torch.utils.data import DataLoader
 # Set environment variables for better CUDA error handling
 # os.environ['CUDA_LAUNCH_BLOCKING'] = '1'  # Enable synchronous CUDA error reporting
 # os.environ['TORCH_USE_CUDA_DSA'] = '1'    # Enable device-side assertions
 
 
-def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, epoch, num_classes, start_epoch=1):
+def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, epoch, num_classes, device):
     """Train for one epoch."""
 
     running_class_losses = np.zeros(num_classes)
@@ -44,56 +45,48 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
     # Track per-class correct predictions and totals for per-class accuracy calculation
     class_correct = torch.zeros(num_classes, device=device)
     class_total = torch.zeros(num_classes, device=device)
+    bcl_loss = 0
     for batch_idx, (inputs, targets) in enumerate(train_loader):
-        # if check_class_distribution(targets, num_classes) is False:
-        #     print(f'Class distribution is not balanced, skipping batch {batch_idx} of epoch {epoch}')
-        #     continue
-        inputs, targets = inputs.to(device), targets.to(device)
-        
+        batch_size = targets.size(0)
         # print(f'Targets: {targets}')
         # counter = Counter(targets.tolist())
         # class_counts = [counter.get(i, 0) for i in range(num_classes)]
         # print(f'Class counts: {class_counts}')
-        
         # Forward pass
         optimizer.zero_grad()
-        
-        outputs = model(inputs)
-            
-        try:
-            losses, present_class_losses, total_loss, present_class_indices = criterion(outputs, targets, return_present_only=True) # for backward pass and logging
-        except ValueError as e:
-            print(f"Warning: Error computing losses: {e}, skipping batch")
-            continue
-            
         # Compute multi-objective losses and backward pass via torchjd
-        if aggregator is None:      
-            total_loss.backward() # torch default backward is faster than torchjd backward here only but no difference in results
+        if isinstance(inputs, list):
+                inputs = torch.cat([inputs[0], inputs[1], inputs[2]], dim=0)
+                inputs, targets = inputs.to(device), targets.to(device)
+                features, logits, centers = model(inputs)
+                centers = centers[:num_classes]
+                _, f2, f3 = torch.split(features, [batch_size, batch_size, batch_size], dim=0)
+                features = torch.cat([f2.unsqueeze(1), f3.unsqueeze(1)], dim=1)
+                logits, _, __ = torch.split(logits, [batch_size, batch_size, batch_size], dim=0)
+
+                bcl_loss = bcl_criterion(centers, features, targets)
+                all_class_losses, present_class_losses, total_loss, present_class_indices = criterion(logits, targets, return_present_only=True) # for backward pass and logging
+                losses = torch.cat([present_class_losses, bcl_loss.unsqueeze(0)], dim=0)
+                backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
+                bcl_loss = bcl_loss.item()
         else:
-            try:
-                backward(present_class_losses, aggregator=aggregator) # torchjd backward for multi-losses
-            except (RuntimeError, torch._C._LinAlgError) as e:
-                error_msg = str(e).lower()
-                if ("nan" in error_msg or "inf" in error_msg or 
-                    "failed to converge" in error_msg or 
-                    "ill-conditioned" in error_msg or
-                    "repeated eigenvalues" in error_msg):
-                    print(f"Warning: Numerical instability in backward pass at batch {batch_idx}, skipping batch")
-                    print(f"Error: {e}")
-                    print(f"Loss values: {present_class_losses}")
-                    print(f"Loss magnitudes: min={present_class_losses.min().item():.6f}, max={present_class_losses.max().item():.6f}")
-                    continue
-                else:
-                    raise
+                inputs, targets = inputs.to(device), targets.to(device)
+                logits = model(inputs, return_logits=True)
+                all_class_losses, present_class_losses, total_loss, present_class_indices = criterion(logits, targets, return_present_only=True) # for backward pass and logging
+                
+                losses = present_class_losses
+                if aggregator is None:      
+                    total_loss.backward() # torch default backward is faster than torchjd backward here only but no difference in results
+                else:   
+                    backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 
         optimizer.step()
         
-        losses_cpu = losses.detach().cpu()
-        running_class_losses += losses_cpu.numpy()
+        running_class_losses += all_class_losses.detach().cpu().numpy()
         running_total_loss += total_loss.item()
         
         # Compute accuracy
-        _, predicted = outputs.max(1)
+        _, predicted = logits.max(1)
         correct = predicted.eq(targets).sum().item()
         running_accuracy += correct
         total_samples += targets.size(0)
@@ -121,14 +114,14 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
             global_step = (epoch - 1) * num_batches + batch_idx
             log_dict = {
                 'Train/batch_total_loss': current_loss,
-                'Train/batch_class_avg_losses': losses.mean().item(),
+                'Train/batch_class_avg_losses': all_class_losses.mean().item(),
                 'Train/batch_accuracy': current_acc,
                 'Train/batch_f1': current_f1,
                 'global_step': global_step
             }
             
             # Add individual losses
-            for i, loss in enumerate(losses):
+            for i, loss in enumerate(all_class_losses):
                 log_dict[f'Train_Class/batch_loss_{i}'] = loss.item()
             
             # Log aggregator statistics if using robust aggregators
@@ -146,136 +139,22 @@ def train_epoch(model, train_loader, criterion, optimizer, aggregator, device, e
     train_per_class_accuracies = class_correct / class_total
     train_per_class_accuracies = train_per_class_accuracies.cpu().numpy()
     
-    return running_class_losses, running_total_loss, epoch_accuracy, train_per_class_accuracies
-
-
-def evaluate(model, test_loader, criterion, aggregator, device, num_classes, many_classes=None, medium_classes=None, few_classes=None):
-    """Evaluate the model on test set."""
-    model.eval()
-    test_class_losses = torch.zeros(num_classes, device=device)
-    test_total_loss = 0.0
-    correct = 0
-    total = 0
-    num_batches = len(test_loader)
-    
-    # Collect all predictions and targets for F1 score calculation
-    all_predictions = []
-    all_targets = []
-    
-    # Track per-class correct predictions and totals for group-wise accuracy
-    class_correct = torch.zeros(num_classes, device=device)
-    class_total = torch.zeros(num_classes, device=device)
-    
-    with torch.no_grad():
-        for inputs, targets in test_loader:
-            inputs, targets = inputs.to(device), targets.to(device)
-            outputs = model(inputs)
-                
-            try:
-                losses = criterion(outputs, targets)
-            except (ValueError, RuntimeError) as e:
-                print(f"Warning: Error computing losses: {e}, skipping batch")
-                continue
-            
-            test_class_losses += losses
-            test_total_loss += losses.sum().item()
-            
-            # Compute accuracy
-            _, predicted = outputs.max(1)
-            total += targets.size(0)
-            correct += predicted.eq(targets).sum().item()
-            
-            # Update per-class accuracy tracking with bounds checking
-            for i in range(targets.size(0)):
-                label = targets[i].item()  # Convert tensor to python int
-                pred = predicted[i].item()  # Convert tensor to python int
-                
-                # Bounds checking to prevent CUDA memory access errors
-                if 0 <= label < num_classes:
-                    class_total[label] += 1
-                    if pred == label:
-                        class_correct[label] += 1
-                else:
-                    print(f"Warning: Invalid label {label} encountered, skipping...")
-                    continue
-            
-            # Collect predictions and targets for F1 score with error handling
-            # Convert to CPU with bounds checking
-            pred_cpu = predicted.cpu().numpy()
-            targets_cpu = targets.cpu().numpy()
-                    
-            all_predictions.extend(pred_cpu)
-            all_targets.extend(targets_cpu)
-    
-    # Average losses with error handling
-    test_class_losses /= num_batches
-    test_total_loss /= num_batches
-    try:
-        test_class_losses = test_class_losses.cpu().numpy()
-    except RuntimeError as e:
-        print(f"Warning: Error converting final test losses to CPU: {e}")
-        test_class_losses = np.zeros(num_classes)  # Fallback to zeros
-    
-    # accuracy = 100.0 * correct / total
-
-    top1 = correct / total * 100.0
-
-    balanced_top1 = balanced_accuracy_score(all_targets, all_predictions) * 100.0
-    
-    # Calculate F1 score
-    f1 = f1_score(all_targets, all_predictions, average='weighted') * 100.0
-    
-    # Calculate group-wise accuracies if class categories are provided
-    many_acc = medium_acc = few_acc = None
-    
-    if many_classes is not None and medium_classes is not None and few_classes is not None:
-        try:
-            # Convert to CPU
-            class_correct_cpu = class_correct.cpu()
-            class_total_cpu = class_total.cpu()
-            
-            # Calculate Many classes accuracy (>100 samples) with bounds checking
-            if len(many_classes) > 0:
-                many_correct = sum(class_correct_cpu[i] for i in many_classes if 0 <= i < num_classes)
-                many_total = sum(class_total_cpu[i] for i in many_classes if 0 <= i < num_classes)
-                many_acc = (many_correct / many_total * 100.0).item() if many_total > 0 else 0.0
-            else:
-                many_acc = 0.0
-                
-            # Calculate Medium classes accuracy (20-100 samples) with bounds checking
-            if len(medium_classes) > 0:
-                medium_correct = sum(class_correct_cpu[i] for i in medium_classes if 0 <= i < num_classes)
-                medium_total = sum(class_total_cpu[i] for i in medium_classes if 0 <= i < num_classes)
-                medium_acc = (medium_correct / medium_total * 100.0).item() if medium_total > 0 else 0.0
-            else:
-                medium_acc = 0.0
-                
-            # Calculate Few classes accuracy (<20 samples) with bounds checking
-            if len(few_classes) > 0:
-                few_correct = sum(class_correct_cpu[i] for i in few_classes if 0 <= i < num_classes)
-                few_total = sum(class_total_cpu[i] for i in few_classes if 0 <= i < num_classes)
-                few_acc = (few_correct / few_total * 100.0).item() if few_total > 0 else 0.0
-            else:
-                few_acc = 0.0
-                
-        except RuntimeError as e:
-            print(f"Warning: Error calculating group accuracies: {e}")
-            many_acc = medium_acc = few_acc = 0.0
-    
-    per_class_accuracies = class_correct / class_total
-    per_class_accuracies = per_class_accuracies.cpu().numpy()
-    
-    return test_class_losses, test_total_loss, top1, many_acc, medium_acc, few_acc, balanced_top1, f1, per_class_accuracies
+    return {
+        'class_losses': running_class_losses, 'total_loss': running_total_loss, 
+        'total_accuracy': epoch_accuracy, 'class_accuracies': train_per_class_accuracies,
+        'bcl_loss': bcl_loss
+    }
 
 
 def main(args):
-    # Set random seeds for reproducibility
-    torch.manual_seed(args.seed)
-    np.random.seed(args.seed)
-    random.seed(args.seed)
-    torch.cuda.manual_seed(args.seed)
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
+    if args.seed is not None:
+        # Set random seeds for reproducibility
+        torch.manual_seed(args.seed)
+        np.random.seed(args.seed)
+        random.seed(args.seed)
+        torch.cuda.manual_seed(args.seed)
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
     
     # Setup logging
     logging.basicConfig(level=logging.INFO)
@@ -290,16 +169,17 @@ def main(args):
     
     # Load dataset
     logger.info(f'Loading {args.dataset.upper()} dataset...')
-    train_dataset, test_dataset, num_classes, class_names, input_size = get_dataset(dataset_name=args.dataset, 
+    train_dataset, train_dataset_noaug, test_dataset, num_classes, class_names, input_size = get_dataset(dataset_name=args.dataset, 
                                                                                     data_dir=args.data_dir, 
                                                                                     imbalance_factor=args.imb_factor,
                                                                                     autoaug=args.autoaug,
-                                                                                    cutout=args.cutout)
+                                                                                    cutout=args.cutout,
+                                                                                    arch=args.arch)
     
     if args.sampler == 'none' or args.sampler is None:
         sampler = None
     else:
-        sampler = get_sampler(args.sampler)(train_dataset, milestones=list(map(int, args.sampler_milestones.split(','))))
+        sampler = get_sampler(args.sampler)(train_dataset)
     
     train_loader = DataLoader(train_dataset, 
                         sampler=sampler, 
@@ -314,6 +194,9 @@ def main(args):
                         num_workers=args.num_workers, 
                         pin_memory=True, 
                         drop_last=False)
+
+    if args.progressive:
+        progressive = ProgressiveClassAddition(dataset=train_dataset, num_classes=num_classes, milestones=args.prog_milestones, n_groups=args.prog_groups, n_k=args.prog_classes)
     
     logger.info(f'Dataset: {args.dataset.upper()}')
     logger.info(f'Number of classes: {num_classes}')
@@ -333,7 +216,8 @@ def main(args):
     logger.info(f'Creating {args.arch} model...')
     model = create_model(args.arch, num_classes, input_size, args.pretrained).to(device)
 
-    objective = nn.CrossEntropyLoss(reduction='none')
+    ce_criterion = nn.CrossEntropyLoss(reduction='none')
+    bcl_criterion = BalSCL(cls_num_list=class_counts, temperature=0.1)
         
     # Setup optimizer and scheduler
     optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, momentum=args.momentum, weight_decay=args.wd)
@@ -345,18 +229,18 @@ def main(args):
     # Setup criterion
     criterion = None
     if args.criterion == 'cwrm':    
-        criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
+        criterion = ClassWiseRiskMinimizationLoss(objective=ce_criterion, num_classes=num_classes)
     elif args.criterion == 'facwrm':
-        criterion = FrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, 
+        criterion = FrequencyNormalizedCWRM(objective=ce_criterion, num_classes=num_classes, 
                                             class_frequencies=class_counts, normalization_strategy=args.norm_strategy)
     elif args.criterion == 'cfacwrm':
-        criterion = ConsistentFrequencyNormalizedCWRM(objective=objective, num_classes=num_classes, 
+        criterion = ConsistentFrequencyNormalizedCWRM(objective=ce_criterion, num_classes=num_classes, 
                                                       class_frequencies=class_counts, normalization_strategy=args.norm_strategy)
     else:
         raise ValueError(f'Unsupported criterion: {args.criterion}')
 
     # Setup evaluation criterion for test set
-    eval_criterion = ClassWiseRiskMinimizationLoss(objective=objective, num_classes=num_classes)
+    eval_criterion = ClassWiseRiskMinimizationLoss(objective=ce_criterion, num_classes=num_classes)
     
     if args.agg is None or args.agg == 'none':
         aggregator = None
@@ -427,7 +311,10 @@ def main(args):
             "autoaug": args.autoaug,
             "cutout": args.cutout,
             "sampler": args.sampler,
-            "sampler_milestones": args.sampler_milestones,
+            "progressive": args.progressive,
+            "prog_milestones": args.prog_milestones,
+            "prog_groups": args.prog_groups,
+            "prog_classes": args.prog_classes,
             "arch": args.arch,
             "criterion": args.criterion,
             "norm_strategy": args.norm_strategy,
@@ -441,7 +328,7 @@ def main(args):
             "momentum": str(args.momentum),
             "num_classes": str(num_classes),
             "seed": str(args.seed),
-            "aggregator": args.agg,
+            "aggregator": args.agg
         },
         "tags": [tag for tag in [args.dataset, args.arch, args.agg, args.sampler] if tag is not None]
     }
@@ -478,9 +365,6 @@ def main(args):
         else:
             logger.error(f'No checkpoint found at {args.resume}')
     
-    test_loss_hypervolume = 0.0
-    test_accuracy_hypervolume = 0.0
-    
     # Training loop
     logger.info('Starting training...')
     start_time = time.time()
@@ -489,34 +373,42 @@ def main(args):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
 
-        if args.sampler == 'progressive':
-            sampler.set_epoch(epoch)
-
-            train_loader = DataLoader(train_dataset, 
-                        sampler=sampler, 
-                        batch_size=args.batch_size, 
-                        shuffle=False, 
-                        num_workers=args.num_workers, 
-                        pin_memory=False, 
-                        drop_last=False)
-
-        # # MAYBE WE SHOULD DISABLE THIS: This is a hack to disable the aggregator for the first 5 epochs
-        # if epoch <= 1 and args.agg in ['amtl', 'amtl_robust', 'amtl_adaptive', 'pcgrad', 'pcgrad_robust', 'cagrad']:
-        #     current_aggregator = Mean() # Disable aggregator for first 5 epochs
-        # else:
-        #     current_aggregator = aggregator # Use aggregator for the rest of the epochs
-        
-        # if epoch == lr_milestones[0]:
-        #     current_aggregator = None # Disable aggregator after first milestone
+        if args.progressive:
+            train_reduced_dataset = progressive.get_dataset(epoch)
+            print(f'Epoch {epoch}: Progressive logger info, current classes: {progressive.current_classes}, current groups: {progressive.current_groups}')
+            if train_reduced_dataset is not None:
+                train_loader = DataLoader(train_reduced_dataset, 
+                            sampler=sampler, 
+                            batch_size=args.batch_size, 
+                            shuffle=False, 
+                            num_workers=args.num_workers, 
+                            pin_memory=False, 
+                            drop_last=False)
+                progressive._cluster_class_to_groups(model=model, optimizer=optimizer, criterion=criterion, dataloader=train_loader)
+                print(f"Epoch {epoch}: Progressive change -> current classes: {progressive.current_classes}, current groups: {progressive.current_groups}")
         
         # Train
-        train_class_losses, train_total_loss, train_acc, train_per_class_accuracies = train_epoch(model, train_loader, criterion, optimizer, current_aggregator, device, epoch, num_classes, start_epoch)
+        results = train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, current_aggregator, epoch, num_classes, device)
+        train_class_losses = results['class_losses']
+        train_total_loss = results['total_loss']
+        train_acc = results['total_accuracy']
+        train_per_class_accuracies = results['class_accuracies']
+        bcl_loss = results['bcl_loss']
         
         # Evaluate
-        test_class_losses, test_total_loss, test_acc, many_acc, medium_acc, few_acc, test_balanced_acc, test_f1, test_per_class_accuracies = evaluate(
-            model, test_loader, eval_criterion, current_aggregator, device, num_classes, many_classes, medium_classes, few_classes
+        results = evaluate(
+            model, test_loader, eval_criterion, device, num_classes, 
+            many_classes, medium_classes, few_classes
         )
-        
+        test_class_losses = results['class_losses']
+        test_total_loss = results['total_loss']
+        test_acc = results['total_accuracy']
+        many_acc = results['many_accuracy']
+        medium_acc = results['medium_accuracy']
+        few_acc = results['few_accuracy']
+        test_balanced_acc = results['balanced_accuracy']
+        test_f1 = results['f1']
+        test_class_accuracies = results['class_accuracies']
         # Log results
         logger.info(f'Train Loss: {train_total_loss:.4f}, Train Acc: {train_acc:.2f}%')
         logger.info(f'Test Loss: {test_total_loss:.4f}, Test Acc: {test_acc:.2f}%, Test Balanced Acc: {test_balanced_acc:.2f}%, Test F1: {test_f1:.2f}%')
@@ -532,7 +424,7 @@ def main(args):
         
             # Calculate hypervolume metrics for multi-objective per-class accuracies
             # train_accuracy_hypervolume = calculate_accuracy_hypervolume(train_per_class_accuracies)
-            test_accuracy_hypervolume = calculate_accuracy_hypervolume(test_per_class_accuracies)
+            test_accuracy_hypervolume = calculate_accuracy_hypervolume(test_class_accuracies)
         
         # Wandb logging
         log_dict = {
@@ -540,6 +432,7 @@ def main(args):
             'Train/total_loss': train_total_loss,
             'Train/class_avg_losses': np.mean(train_class_losses),
             'Train/accuracy': train_acc,
+            'Train/bcl_loss': bcl_loss,
             'Test/total_loss': test_total_loss,
             'Test/class_avg_losses': np.mean(test_class_losses),
             'Test/accuracy': test_acc,
@@ -562,7 +455,7 @@ def main(args):
         # Log per-class accuracies
         for i, acc in enumerate(train_per_class_accuracies):
             log_dict[f'Train_Class/class_accuracy_{i}'] = acc
-        for i, acc in enumerate(test_per_class_accuracies):
+        for i, acc in enumerate(test_class_accuracies):
             log_dict[f'Test_Class/class_accuracy_{i}'] = acc
         
         # Log aggregator performance metrics at end of epoch
@@ -637,7 +530,7 @@ def main(args):
         final_log[f'Final_Class/test_loss_{i}'] = l
         
     # Log per-class accuracies
-    for i, acc in enumerate(test_per_class_accuracies):
+    for i, acc in enumerate(test_class_accuracies):
         final_log[f'Final_Class/test_accuracy_{i}'] = acc
 
     wandb.log(final_log)
@@ -646,42 +539,118 @@ def main(args):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Multi-Objective ResNet-18 Training on CIFAR')
-    parser.add_argument('--dataset', type=str, choices=['cifar10', 'cifar10-lt', 'cifar100', 'cifar100-lt', 
-                                                        'snake', 'snake12', 'inat-lt', 'places-lt', 'imagenet-lt'], 
-                       default='cifar10', help='Dataset to use')
-    parser.add_argument('--sampler', type=str, default='none', help='Sampler name', 
-                        choices=['none', 'ib', 'cb', 'en', 'cben', 'cbc', 'progressive'])
-    parser.add_argument('--sampler_milestones', type=str, default='50,100', help='Milestones for sampler')
-    parser.add_argument('--autoaug', default=False, action='store_true', help='Use AutoAug')
-    parser.add_argument('--cutout', default=False, action='store_true', help='Use Cutout')
-    parser.add_argument('--imb_factor', type=int, default=None, help='Imbalance factor for long-tailed datasets: default is None for regular datasets and can use 50, 100, 200 for cifar10/100-lt')
-    parser.add_argument('--arch', type=str, default='resnet18', help='Model name', 
-                        choices=['resnet18', 'resnet32', 'resnet34', 'resnet50', 'resnet101', 'resnet152', 
-                                 'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'])
-    parser.add_argument('--pretrained', default=False, action='store_true', help='Pretrained model')
-    parser.add_argument('--agg', type=str, default=None, help='Aggregator name', 
-                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'pcgrad_robust', 'amtl', 'amtl_robust', 'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
-    parser.add_argument('--optimizer', type=str, default='adam', help='Optimizer name', 
-                        choices=['sgd', 'adam', 'adamw', 'rmsprop'])
-    parser.add_argument('--scheduler', type=str, default='warmup_multistep', help='Scheduler name', 
-                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 'multistep', 'warmup_multistep', 'warmup_poly', 'warmup_ier'])
-    parser.add_argument('--milestones', type=str, default='160,180', help='Milestones for scheduler')
-    parser.add_argument('--batch_size', type=int, default=256, help='Batch size')
-    parser.add_argument('--epochs', type=int, default=200, help='Number of epochs')
-    parser.add_argument('--lr', type=float, default=0.1, help='Learning rate')
-    parser.add_argument('--wd', type=float, default=5e-4, help='Weight decay')
-    parser.add_argument('--momentum', type=float, default=0.9, help='Momentum')
-    parser.add_argument('--num_workers', type=int, default=4, help='Number of workers')
-    parser.add_argument('--data_dir', type=str, default='./data', help='Data directory')
-    parser.add_argument('--save_dir', type=str, default='./checkpoints', help='Save directory')
-    parser.add_argument('--resume', type=str, default='', help='Resume from checkpoint')
-    parser.add_argument('--wandb_run_id', type=str, default='', help='WandB run ID to resume (optional)')
-    parser.add_argument('--seed', type=int, default=42, help='Random seed')
-    parser.add_argument('--criterion', type=str, default='cwrm', help='Criterion name', 
-                        choices=['cwrm', 'facwrm', 'cfacwrm'])
-    parser.add_argument('--norm_strategy', type=str, default='none', help='Normalization strategy for FACWRM or CFACWRM', 
-                        choices=['inverse_sqrt', 'inverse', 'balanced', 'effective_numbers', 'log_balanced', 'none'])
+    parser = argparse.ArgumentParser(description='Multi-Objective ResNet Training with Class-Wise Risk Minimization')
+    
+    # ===== Dataset Configuration =====
+    parser.add_argument('--dataset', type=str, default='cifar10',
+                        choices=['cifar10', 'cifar10-lt', 'cifar100', 'cifar100-lt', 
+                                'snake', 'snake12', 'inat-lt', 'places-lt', 'imagenet-lt'], 
+                        help='Dataset to use for training')
+    
+    parser.add_argument('--imb_factor', type=int, default=None, 
+                        help='Imbalance factor for long-tailed datasets (50, 100, 200 for cifar10/100-lt)')
+    
+    parser.add_argument('--data_dir', type=str, default='./data',
+                        help='Root directory containing datasets')
+    
+    # ===== Data Augmentation =====
+    parser.add_argument('--autoaug', default=False, action='store_true',
+                        help='Enable AutoAugment data augmentation')
+    
+    parser.add_argument('--cutout', default=False, action='store_true',
+                        help='Enable Cutout data augmentation')
+    
+    # ===== Data Sampling Strategy =====
+    parser.add_argument('--sampler', type=str, default='none',
+                        choices=['none', 'ib', 'cb', 'en', 'cben', 'logcb'],
+                        help='Data sampling strategy (none=random, ib=inverse, cb=class balanced, etc.)')
+    
+    # ===== Progressive Learning =====
+    parser.add_argument('--progressive', default=False, action='store_true',
+                        help='Enable progressive class addition during training')
+    
+    parser.add_argument('--prog_milestones', type=str, default=None,
+                        help='Epoch milestones for progressive class addition (comma-separated)')
+    
+    parser.add_argument('--prog_groups', type=int, default=4,
+                        help='Number of class groups for progressive learning')
+    
+    parser.add_argument('--prog_classes', type=int, default=3,
+                        help='Number of classes to add at each progressive milestone')
+    
+    # ===== Model Architecture =====
+    parser.add_argument('--arch', type=str, default='resnet18',
+                        choices=['resnet18', 'resnet32', 'resnet32_bcl', 'resnet34', 'resnet50', 
+                                'resnet101', 'resnet152', 'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'],
+                        help='Model architecture to use')
+    
+    parser.add_argument('--pretrained', default=False, action='store_true',
+                        help='Use pretrained model weights (if available)')
+    
+    # ===== Loss Function & Criterion =====
+    parser.add_argument('--criterion', type=str, default='cwrm',
+                        choices=['cwrm', 'facwrm', 'cfacwrm'],
+                        help='Loss criterion (cwrm=Class-Wise Risk Min, facwrm=Frequency Adjusted, cfacwrm=Consistent Freq Adjusted)')
+    
+    parser.add_argument('--norm_strategy', type=str, default='none',
+                        choices=['inverse_sqrt', 'inverse', 'balanced', 'effective_numbers', 'log_balanced', 'none'],
+                        help='Normalization strategy for frequency-based criteria')
+    
+    # ===== Multi-Objective Optimization =====
+    parser.add_argument('--agg', type=str, default=None,
+                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'pcgrad_robust', 'amtl', 'amtl_robust', 
+                                'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'],
+                        help='Multi-objective gradient aggregation method')
+    
+    # ===== Optimization Parameters =====
+    parser.add_argument('--optimizer', type=str, default='adam',
+                        choices=['sgd', 'adam', 'adamw', 'rmsprop'],
+                        help='Optimizer algorithm')
+    
+    parser.add_argument('--lr', type=float, default=0.1,
+                        help='Initial learning rate')
+    
+    parser.add_argument('--wd', type=float, default=5e-4,
+                        help='Weight decay (L2 regularization)')
+    
+    parser.add_argument('--momentum', type=float, default=0.9,
+                        help='Momentum for SGD optimizer')
+    
+    # ===== Learning Rate Scheduling =====
+    parser.add_argument('--scheduler', type=str, default='warmup_multistep',
+                        choices=['none', 'cosine', 'cosine_warmrestarts', 'warmup10_cosine', 'warmup20_cosine', 
+                                'multistep', 'warmup_multistep', 'warmup_poly', 'warmup_ier'],
+                        help='Learning rate scheduler')
+    
+    parser.add_argument('--milestones', type=str, default='160,180',
+                        help='Learning rate decay milestones (comma-separated epochs)')
+    
+    # ===== Training Configuration =====
+    parser.add_argument('--batch_size', type=int, default=256,
+                        help='Training batch size')
+    
+    parser.add_argument('--epochs', type=int, default=200,
+                        help='Total number of training epochs')
+    
+    parser.add_argument('--num_workers', type=int, default=4,
+                        help='Number of data loading workers')
+    
+    # ===== Checkpointing & Resuming =====
+    parser.add_argument('--save_dir', type=str, default='./checkpoints',
+                        help='Directory to save model checkpoints')
+    
+    parser.add_argument('--resume', type=str, default='',
+                        help='Path to checkpoint file to resume training from')
+    
+    parser.add_argument('--wandb_run_id', type=str, default='',
+                        help='WandB run ID to resume logging (optional)')
+    
+    # ===== Reproducibility =====
+    parser.add_argument('--seed', type=int, default=None,
+                        help='Random seed for reproducibility')
+    
     args = parser.parse_args()
+
+    print(args)
 
     main(args)

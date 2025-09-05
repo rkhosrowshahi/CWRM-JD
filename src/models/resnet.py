@@ -68,7 +68,7 @@ class Bottleneck(nn.Module):
 class ResNet(nn.Module):
     """ResNet architecture optimized for CIFAR datasets."""
     
-    def __init__(self, block, num_blocks, num_classes=10):
+    def __init__(self, block, num_blocks, num_classes=10, fc=True):
         super(ResNet, self).__init__()
         self.in_planes = 16
 
@@ -83,7 +83,7 @@ class ResNet(nn.Module):
         
         # Global average pooling and final classifier
         self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
-        self.fc = nn.Linear(64 * block.expansion, num_classes)
+        self.fc = None
 
         # Initialize weights
         self._initialize_weights()
@@ -107,7 +107,7 @@ class ResNet(nn.Module):
                 nn.init.normal_(m.weight, 0, 0.01)
                 nn.init.constant_(m.bias, 0)
 
-    def forward(self, x):
+    def forward(self, x, return_logits=True):
         # Initial convolution
         out = F.relu(self.bn1(self.conv1(x)))
         
@@ -121,7 +121,8 @@ class ResNet(nn.Module):
         out = torch.flatten(out, 1)
         
         # Final classifier
-        out = self.fc(out)
+        if self.fc and return_logits:
+            out = self.fc(out)
         return out
 
 
@@ -190,3 +191,44 @@ def resnet56(weights=None, num_classes=10, **kwargs):
 
 # For compatibility with existing code that might expect these models
 __all__ = ['ResNet', 'BasicBlock', 'Bottleneck', 'resnet20', 'resnet32', 'resnet56']
+
+model_dict = {
+    'resnet32': [resnet32, 64],
+}
+
+class NormedLinear(nn.Module):
+
+    def __init__(self, in_features, out_features):
+        super(NormedLinear, self).__init__()
+        self.weight = nn.Parameter(torch.Tensor(in_features, out_features))
+        self.weight.data.uniform_(-1, 1).renorm_(2, 1, 1e-5).mul_(1e5)
+        self.s = 30
+
+    def forward(self, x):
+        out = F.normalize(x, dim=1).mm(F.normalize(self.weight, dim=0))
+        return self.s * out
+
+class BCLModel(nn.Module):
+    def __init__(self, num_classes=100, name='resnet32', head='mlp', use_norm=True, feat_dim=128):
+        super(BCLModel, self).__init__()
+        model_fun, dim_in = model_dict[name]
+        self.encoder = model_fun(num_classes=num_classes)
+        if head == 'mlp':
+            if use_norm:
+                self.fc = NormedLinear(dim_in, num_classes)
+            else:
+                self.fc = nn.Linear(dim_in, num_classes)
+            dim_mid = 512
+            self.head = nn.Sequential(nn.Linear(dim_in, dim_mid), nn.BatchNorm1d(dim_mid), nn.ReLU(inplace=True),
+                                      nn.Linear(dim_mid, feat_dim))
+            self.head_center = nn.Sequential(nn.Linear(dim_in, dim_mid), nn.BatchNorm1d(dim_mid), nn.ReLU(inplace=True),
+                                         nn.Linear(dim_mid, feat_dim))
+
+    def forward(self, x, return_logits=False):
+        feat = self.encoder(x)
+        logits = self.fc(feat)
+        if return_logits:
+            return logits
+        feat_mlp = F.normalize(self.head(feat), dim=1)
+        centers_logits = F.normalize(self.head_center(self.fc.weight.T), dim=1)
+        return feat_mlp, logits, centers_logits
