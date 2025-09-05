@@ -336,6 +336,7 @@ def main(args):
         "project": "mo-ltl-with-cwrm",
         "name": f"{args.dataset}_{args.arch}_{args.agg}_{timestamp}",
         "config": {
+            "timestamp": timestamp,
             "dataset": args.dataset,
             "imbalance_factor": str(args.imb_factor),
             "autoaug": args.autoaug,
