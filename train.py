@@ -32,7 +32,7 @@ from src.utils.sampler import get_sampler
 # os.environ['TORCH_USE_CUDA_DSA'] = '1'    # Enable device-side assertions
 
 
-def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, progressive, epoch, num_classes, device):
+def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, progressive, epoch, num_classes, device, args):
     """Train for one epoch."""
 
     running_class_losses = np.zeros(num_classes)
@@ -59,6 +59,18 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                 inputs = torch.cat([inputs[0], inputs[1], inputs[2]], dim=0)
                 num_classes = torch.unique(targets).numel()
                 inputs, targets = inputs.to(device), targets.to(device)
+                
+                # When using progressive learning, remap targets to contiguous range [0, num_classes-1]
+                if progressive is not None:
+                    unique_targets = torch.unique(targets)
+                    # Create mapping from original target values to contiguous indices
+                    target_mapping = {old_val.item(): new_val for new_val, old_val in enumerate(unique_targets)}
+                    # Apply the mapping to targets
+                    remapped_targets = torch.zeros_like(targets)
+                    for old_val, new_val in target_mapping.items():
+                        remapped_targets[targets == old_val] = new_val
+                    targets = remapped_targets
+                
                 features, logits, centers = model(inputs)
                 centers = centers[:num_classes]
                 _, f2, f3 = torch.split(features, [batch_size, batch_size, batch_size], dim=0)
@@ -95,8 +107,21 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                 else:
                     losses = present_class_losses
 
-                losses = torch.cat([losses, bcl_loss.unsqueeze(0)], dim=0)
-                backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
+                if args.bcl_in_moo:
+                    losses = torch.cat([losses, bcl_loss.unsqueeze(0)], dim=0)
+                    backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
+                else:
+                    # Compute BCL gradients
+                    bcl_grads = torch.autograd.grad(bcl_loss, model.parameters(), create_graph=True, retain_graph=True, allow_unused=True)
+                    # Apply multi-objective optimization for other losses
+                    backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
+                    # Add BCL gradients to existing gradients
+                    bcl_weight = 0.8
+                    for param, bcl_g in zip(model.parameters(), bcl_grads):
+                        if bcl_g is not None and param.grad is not None:
+                            param.grad += bcl_weight * bcl_g
+                        elif bcl_g is not None and param.grad is None:
+                            param.grad = bcl_weight * bcl_g
                 bcl_loss = bcl_loss.item()
         else:
                 inputs, targets = inputs.to(device), targets.to(device)
@@ -247,7 +272,7 @@ def main(args):
     model = create_model(args.arch, num_classes, input_size, args.pretrained).to(device)
 
     ce_criterion = nn.CrossEntropyLoss(reduction='none')
-    bcl_criterion = BalSCL(cls_num_list=class_counts, temperature=0.1)
+    bcl_criterion = BalSCL(cls_num_list=class_counts, temperature=args.bcl_temp)
         
     # Setup optimizer and scheduler
     optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, momentum=args.momentum, weight_decay=args.wd)
@@ -359,7 +384,9 @@ def main(args):
             "momentum": str(args.momentum),
             "num_classes": str(num_classes),
             "seed": str(args.seed),
-            "aggregator": args.agg
+            "aggregator": args.agg,
+            "bcl_in_moo": args.bcl_in_moo,
+            "bcl_temp": str(args.bcl_temp),
         },
         "tags": [tag for tag in [args.dataset, args.arch, args.agg, args.sampler] if tag is not None]
     }
@@ -421,9 +448,11 @@ def main(args):
                             drop_last=False)
                 progressive._cluster_class_to_groups(model=model, optimizer=optimizer, criterion=nn.CrossEntropyLoss(), dataloader=train_loader)
                 print(f"Epoch {epoch}: Progressive change -> current classes: {progressive.current_classes}, current groups: {progressive.current_groups}")
-        
+                progressive.should_update = False
         # Train
-        results = train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, current_aggregator, progressive, epoch, num_classes, device)
+        results = train_epoch(model, train_loader, criterion, bcl_criterion, 
+                            optimizer, current_aggregator, progressive, epoch, 
+                            num_classes, device, args)
         train_class_losses = results['class_losses']
         train_total_loss = results['total_loss']
         train_acc = results['total_accuracy']
@@ -683,6 +712,12 @@ if __name__ == '__main__':
     # ===== Reproducibility =====
     parser.add_argument('--seed', type=int, default=None,
                         help='Random seed for reproducibility')
+
+    # ===== BCL =====
+    parser.add_argument('--bcl_temp', type=float, default=0.1,
+                        help='BCL temperature')
+    parser.add_argument('--bcl_in_moo', default=False, action='store_true',
+                        help='Whether to use BCL in MOO or add to gradient aggregation')
     
     args = parser.parse_args()
 
