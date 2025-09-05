@@ -371,7 +371,7 @@ def categorize_classes_by_sample_count(class_counts):
     return many_classes, medium_classes, few_classes
 
 
-def evaluate(model, test_loader, criterion, device, num_classes, many_classes=None, medium_classes=None, few_classes=None):
+def evaluate(model, test_loader, criterion, device, num_classes, many_classes=None, medium_classes=None, few_classes=None, active_classes=None):
     """Evaluate the model on test set."""
     model.eval()
     
@@ -387,6 +387,7 @@ def evaluate(model, test_loader, criterion, device, num_classes, many_classes=No
     with torch.no_grad():
         for inputs, targets in test_loader:
             inputs, targets = inputs.to(device), targets.to(device)
+            
             batch_size = targets.size(0)
             logits = model(inputs, return_logits=True)
 
@@ -448,8 +449,9 @@ def evaluate(model, test_loader, criterion, device, num_classes, many_classes=No
     else:
         many_acc = medium_acc = few_acc = 0.0
 
-    acc1 = float(top1.avg)
+    acc1 = top1.avg.item()
     test_total_loss = test_total_loss.avg
+    test_class_losses = test_class_losses.cpu().numpy()
     
     return {
         'class_losses': test_class_losses, 'total_loss': test_total_loss, 'total_accuracy': acc1, 

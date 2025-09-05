@@ -32,7 +32,7 @@ from src.utils.sampler import get_sampler
 # os.environ['TORCH_USE_CUDA_DSA'] = '1'    # Enable device-side assertions
 
 
-def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, epoch, num_classes, device):
+def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, progressive, epoch, num_classes, device):
     """Train for one epoch."""
 
     running_class_losses = np.zeros(num_classes)
@@ -57,6 +57,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
         # Compute multi-objective losses and backward pass via torchjd
         if isinstance(inputs, list):
                 inputs = torch.cat([inputs[0], inputs[1], inputs[2]], dim=0)
+                num_classes = torch.unique(targets).numel()
                 inputs, targets = inputs.to(device), targets.to(device)
                 features, logits, centers = model(inputs)
                 centers = centers[:num_classes]
@@ -64,9 +65,37 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                 features = torch.cat([f2.unsqueeze(1), f3.unsqueeze(1)], dim=1)
                 logits, _, __ = torch.split(logits, [batch_size, batch_size, batch_size], dim=0)
 
-                bcl_loss = bcl_criterion(centers, features, targets)
+                bcl_loss = bcl_criterion(centers, features, targets, num_classes)
                 all_class_losses, present_class_losses, total_loss, present_class_indices = criterion(logits, targets, return_present_only=True) # for backward pass and logging
-                losses = torch.cat([present_class_losses, bcl_loss.unsqueeze(0)], dim=0)
+                losses = []
+                if progressive is not None:
+                    # Create mapping from absolute class indices to present_class_losses indices
+                    present_class_indices_set = set(present_class_indices)
+                    class_to_present_idx = {class_idx: i for i, class_idx in enumerate(present_class_indices)}
+                    
+                    for group in progressive.current_groups:
+                        group_losses = []
+                        for class_idx in group:
+                            # Only include losses for classes that are present in this batch
+                            if class_idx in present_class_indices_set:
+                                present_idx = class_to_present_idx[class_idx]
+                                group_losses.append(present_class_losses[present_idx])
+                        
+                        # Only add group loss if there are present classes in this group
+                        if group_losses:
+                            # Average the losses within the group for classes present in this batch
+                            group_loss = torch.stack(group_losses).mean()
+                            losses.append(group_loss)
+                    
+                    if losses:
+                        losses = torch.stack(losses)
+                    else:
+                        # Fallback to present_class_losses if no groups have present classes
+                        losses = present_class_losses
+                else:
+                    losses = present_class_losses
+
+                losses = torch.cat([losses, bcl_loss.unsqueeze(0)], dim=0)
                 backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 bcl_loss = bcl_loss.item()
         else:
@@ -195,6 +224,7 @@ def main(args):
                         pin_memory=True, 
                         drop_last=False)
 
+    progressive = None
     if args.progressive:
         progressive = ProgressiveClassAddition(dataset=train_dataset, num_classes=num_classes, milestones=args.prog_milestones, n_groups=args.prog_groups, n_k=args.prog_classes)
     
@@ -375,20 +405,24 @@ def main(args):
 
         if args.progressive:
             train_reduced_dataset = progressive.get_dataset(epoch)
+            print(f'Epoch {epoch}: Progressive train_reduced_dataset: {train_reduced_dataset}')
             print(f'Epoch {epoch}: Progressive logger info, current classes: {progressive.current_classes}, current groups: {progressive.current_groups}')
-            if train_reduced_dataset is not None:
+            if progressive.should_update or len(progressive.current_groups) == 0:
+                # When using progressive training with subset datasets, disable sampler to avoid index errors
+                # The original sampler is designed for the full dataset, not the subset
+                # reduced_sampler = get_sampler(args.sampler)(train_reduced_dataset)
                 train_loader = DataLoader(train_reduced_dataset, 
-                            sampler=sampler, 
+                            sampler=None, 
                             batch_size=args.batch_size, 
-                            shuffle=False, 
+                            shuffle=True, 
                             num_workers=args.num_workers, 
                             pin_memory=False, 
                             drop_last=False)
-                progressive._cluster_class_to_groups(model=model, optimizer=optimizer, criterion=criterion, dataloader=train_loader)
+                progressive._cluster_class_to_groups(model=model, optimizer=optimizer, criterion=nn.CrossEntropyLoss(), dataloader=train_loader)
                 print(f"Epoch {epoch}: Progressive change -> current classes: {progressive.current_classes}, current groups: {progressive.current_groups}")
         
         # Train
-        results = train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, current_aggregator, epoch, num_classes, device)
+        results = train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, current_aggregator, progressive, epoch, num_classes, device)
         train_class_losses = results['class_losses']
         train_total_loss = results['total_loss']
         train_acc = results['total_accuracy']
@@ -430,11 +464,11 @@ def main(args):
         log_dict = {
             'Epoch': epoch,
             'Train/total_loss': train_total_loss,
-            'Train/class_avg_losses': np.mean(train_class_losses),
+            'Train/class_avg_losses': train_class_losses.mean().item(),
             'Train/accuracy': train_acc,
             'Train/bcl_loss': bcl_loss,
             'Test/total_loss': test_total_loss,
-            'Test/class_avg_losses': np.mean(test_class_losses),
+            'Test/class_avg_losses': test_class_losses.mean().item(),
             'Test/accuracy': test_acc,
             'Test/many_accuracy': many_acc,
             'Test/medium_accuracy': medium_acc,
@@ -507,7 +541,7 @@ def main(args):
 
     final_log = {
         'Epoch': epoch,
-        'Final/test_accuracy': test_acc,
+        'Final/test_accuracy': best_acc,
         'Final/test_balanced_accuracy': test_balanced_acc,
         'Final/test_f1': test_f1,
         'Final/test_many_accuracy': many_acc,
@@ -603,7 +637,7 @@ if __name__ == '__main__':
                         help='Multi-objective gradient aggregation method')
     
     # ===== Optimization Parameters =====
-    parser.add_argument('--optimizer', type=str, default='adam',
+    parser.add_argument('--optimizer', type=str, default='sgd',
                         choices=['sgd', 'adam', 'adamw', 'rmsprop'],
                         help='Optimizer algorithm')
     

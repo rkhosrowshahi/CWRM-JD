@@ -21,7 +21,7 @@ class ProgressiveClassAddition:
         # Get all indices
         self.indices = np.arange(len(dataset))
         # Get all unique classes and sort them
-        self.all_classes = sorted(np.unique(dataset.targets).astype(int))
+        self.all_classes = np.unique(dataset.targets).astype(int).tolist()
         self.total_classes = len(self.all_classes)
         # Build class to indices mapping
         self.class_to_indices = {}
@@ -34,16 +34,19 @@ class ProgressiveClassAddition:
         # self.n_groups = (self.total_classes // len(self.milestones)) + 1
         self.n_groups = n_groups # number of expected groups as number of objectives
         self.n_k = n_k # number of classes to be added in each interval
-        self.current_classes = self.all_classes[:self.n_k]
+        # self.current_classes = self.all_classes[:self.n_k]
         # Get indices for current classes
-        current_indices = []
-        for class_label in self.current_classes:
-            if class_label in self.class_to_indices:
-                current_indices.extend(self.class_to_indices[class_label])
-        self.current_indices = current_indices
-        # Create a subset dataset using torch.utils.data.Subset
-        self.current_dataset = torch.utils.data.Subset(self.dataset, self.current_indices)
+        # current_indices = []
+        # for class_label in self.current_classes:
+        #     if class_label in self.class_to_indices:
+        #         current_indices.extend(self.class_to_indices[class_label])
+        # self.current_indices = current_indices
+        # # Create a subset dataset using torch.utils.data.Subset
+        # self.current_dataset = torch.utils.data.Subset(self.dataset, self.current_indices)
+        self.current_classes = []
         self.current_groups = []
+        self._add_class_to_dataset(index=0)
+        self.should_update = False
 
 
     def set_epoch(self, epoch):
@@ -52,10 +55,9 @@ class ProgressiveClassAddition:
     def get_dataset(self, epoch):
         self.current_epoch = epoch
         if self.current_epoch in self.milestones:
-            self._add_class_to_dataset()
-            return self.current_dataset
-        else:
-            return None
+            self._add_class_to_dataset(index=self.milestones.index(self.current_epoch) + 1)
+            self.should_update = True
+        return self.current_dataset
 
     def _get_label(self, dataset, idx):
         """Get label for a given index from the dataset."""
@@ -68,14 +70,11 @@ class ProgressiveClassAddition:
             _, label = dataset[idx]
             return label
 
-    def _add_class_to_dataset(self):
-        """Add more classes to the current dataset when reaching milestones."""
-        # Calculate how many classes to add based on milestones
-        milestone_index = self.milestones.index(self.current_epoch)
-
+    def _add_class_to_dataset(self, index):
+        """Add more classes to the current dataset."""
         # Add more groups of classes
-        begin_index = milestone_index * self.n_k
-        end_index = (milestone_index + 1) * self.n_k
+        begin_index = index * self.n_k
+        end_index = (index + 1) * self.n_k
         end_index = min(end_index, self.total_classes)
         new_class_indices = self.all_classes[begin_index:end_index]
         self.current_classes.extend(new_class_indices)        
@@ -112,7 +111,7 @@ class ProgressiveClassAddition:
         # Initialize gradient storage
         n_classes = len(self.current_classes)
         n_groups = self.n_groups
-        if n_groups < n_classes:
+        if n_groups > n_classes:
             n_groups = n_classes
             groups = [[i] for i in range(n_groups)]
             self.current_groups = groups
@@ -129,7 +128,7 @@ class ProgressiveClassAddition:
                 cls_inputs, targets = cls_inputs.cuda(), targets.cuda()
                 
                 # Get model outputs
-                logits = model(cls_inputs, use_fc=True)
+                logits = model(cls_inputs, return_logits=True)
                 
                 # Get classified data by label
                 param_dict = {'outputs': logits, 'targets': targets, 'n_classes': n_classes}
