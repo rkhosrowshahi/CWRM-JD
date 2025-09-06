@@ -10,6 +10,7 @@ from datetime import datetime
 import os
 import random
 import time
+import gc
 import numpy as np
 import torch
 import torch.nn as nn
@@ -30,6 +31,21 @@ from src.utils.sampler import get_sampler
 # Set environment variables for better CUDA error handling
 # os.environ['CUDA_LAUNCH_BLOCKING'] = '1'  # Enable synchronous CUDA error reporting
 # os.environ['TORCH_USE_CUDA_DSA'] = '1'    # Enable device-side assertions
+
+
+def cleanup_gpu_memory():
+    """Clean up GPU memory after gradient computations."""
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        gc.collect()
+
+
+def log_memory_usage(logger, stage=""):
+    """Log current GPU memory usage for debugging."""
+    if torch.cuda.is_available():
+        allocated = torch.cuda.memory_allocated() / 1024**3  # GB
+        reserved = torch.cuda.memory_reserved() / 1024**3    # GB
+        logger.debug(f"GPU Memory {stage}: Allocated: {allocated:.2f}GB, Reserved: {reserved:.2f}GB")
 
 
 def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, progressive, epoch, num_classes, device, args):
@@ -122,6 +138,10 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                             param.grad += bcl_weight * bcl_g
                         elif bcl_g is not None and param.grad is None:
                             param.grad = bcl_weight * bcl_g
+                    
+                    # Clean up gradient computation memory
+                    del bcl_grads
+                    cleanup_gpu_memory()
                 bcl_loss = bcl_loss.item()
         else:
                 inputs, targets = inputs.to(device), targets.to(device)
@@ -135,6 +155,9 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 
         optimizer.step()
+        
+        # Clean up after optimizer step
+        cleanup_gpu_memory()
         
         running_class_losses += all_class_losses.detach().cpu().numpy()
         running_total_loss += total_loss.item()
@@ -220,6 +243,9 @@ def main(args):
     # Device setup
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     logger.info(f'Using device: {device}')
+    
+    # Log initial memory usage
+    log_memory_usage(logger, "Initial")
     
     # Load dataset
     logger.info(f'Loading {args.dataset.upper()} dataset...')

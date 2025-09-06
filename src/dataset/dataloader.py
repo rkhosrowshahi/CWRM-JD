@@ -596,16 +596,19 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         cifar10_std = (0.2023, 0.1994, 0.2010)
         input_size = 32
 
-        transform_list = [
+        basic_transform_list = [
             transforms.RandomCrop(input_size, padding=4),
             transforms.RandomHorizontalFlip(),
         ]
+        transform_list = basic_transform_list.copy()
         if autoaug:
             transform_list.append(CIFAR10Policy())
         transform_list.append(transforms.ToTensor())
+        basic_transform_list.append(transforms.ToTensor())
         if cutout:
             transform_list.append(Cutout(n_holes=1, length=16))
         transform_list.append(transforms.Normalize(cifar10_mean, cifar10_std))
+        basic_transform_list.append(transforms.Normalize(cifar10_mean, cifar10_std))
 
         transform_train = []
         if 'bcl' in arch:
@@ -624,6 +627,7 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         else:
             transform_train = transforms.Compose(transform_list)
         
+        basic_transform_train = transforms.Compose(basic_transform_list)
         transform_test = transforms.Compose([
             transforms.ToTensor(),
             transforms.Normalize(cifar10_mean, cifar10_std),
@@ -636,7 +640,7 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         )
         if train_dataset_noaug is None:
             train_dataset_noaug = IMBALANCECIFAR10(
-            root=data_dir, train=True, download=True, transform=transform_test, imb_type='exp', imb_factor=1/imbalance_factor
+            root=data_dir, train=True, download=True, transform=basic_transform_train, imb_type='exp', imb_factor=1/imbalance_factor
         )
         test_dataset = torchvision.datasets.CIFAR10(
             root=data_dir, train=False, download=True, transform=transform_test
@@ -680,16 +684,19 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         cifar100_std = (0.2023, 0.1994, 0.2010)
         input_size = 32
         
-        transform_list = [
+        basic_transform_list = [
             transforms.RandomCrop(input_size, padding=4),
             transforms.RandomHorizontalFlip(),
         ]
+        transform_list = basic_transform_list.copy()
         if autoaug:
             transform_list.append(CIFAR10Policy())
         transform_list.append(transforms.ToTensor())
+        basic_transform_list.append(transforms.ToTensor())
         if cutout:
             transform_list.append(Cutout(n_holes=1, length=16))
         transform_list.append(transforms.Normalize(cifar100_mean, cifar100_std))
+        basic_transform_list.append(transforms.Normalize(cifar100_mean, cifar100_std))
         transform_train = transforms.Compose(transform_list)
         
         transform_test = transforms.Compose([
@@ -707,7 +714,7 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         )
         if train_dataset_noaug is None:
             train_dataset_noaug = IMBALANCECIFAR100(
-            root=data_dir, train=True, download=True, transform=transform_test, imb_type='exp', imb_factor=1/imbalance_factor
+            root=data_dir, train=True, download=True, transform=basic_transform_train, imb_type='exp', imb_factor=1/imbalance_factor
         )
         # Get the number of classes and class names from the dataset
         num_classes = 100
