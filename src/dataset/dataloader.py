@@ -697,7 +697,23 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
             transform_list.append(Cutout(n_holes=1, length=16))
         transform_list.append(transforms.Normalize(cifar100_mean, cifar100_std))
         basic_transform_list.append(transforms.Normalize(cifar100_mean, cifar100_std))
-        transform_train = transforms.Compose(transform_list)
+        transform_train = []
+        if 'bcl' in arch:
+            augmentation_sim_cifar = [
+                transforms.RandomResizedCrop(size=32, scale=(0.2, 1.)),
+                transforms.RandomHorizontalFlip(),
+                transforms.RandomApply([
+                    transforms.ColorJitter(0.4, 0.4, 0.4, 0.1)
+                ], p=0.8),
+                transforms.RandomGrayscale(p=0.2),
+                # transforms.RandomApply([moco.loader.GaussianBlur([.1, 2.])], p=0.5),
+                transforms.ToTensor(),
+                transforms.Normalize((0.4914, 0.4822, 0.4465), (0.2023, 0.1994, 0.2010)),
+            ]
+            transform_train = [transforms.Compose(transform_list), transforms.Compose(augmentation_sim_cifar)]
+        else:
+            transform_train = transforms.Compose(transform_list)
+            
         basic_transform_train = transforms.Compose(basic_transform_list)
         transform_test = transforms.Compose([
             transforms.ToTensor(),
