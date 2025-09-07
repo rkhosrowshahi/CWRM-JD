@@ -241,7 +241,8 @@ def main(args):
         if args.sampler == 'pw':
             sampler = get_sampler(args.sampler)(train_dataset, beta0=1, beta1=0, total_epochs=args.epochs, anneal_epochs=150)
         elif args.sampler == 'ms':
-            sampler = get_sampler(args.sampler)(train_dataset, total_epochs=args.epochs, milestones=args.sampler_milestones)
+            sampler_milestones = list(map(int, args.sampler_milestones.split(',')))
+            sampler = get_sampler(args.sampler)(train_dataset, total_epochs=args.epochs, milestones=sampler_milestones)
         else:
             sampler = get_sampler(args.sampler)(train_dataset)
     

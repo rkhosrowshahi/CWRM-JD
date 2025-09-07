@@ -6,12 +6,13 @@ import subprocess
 import sys
 import argparse
 
-def run_grouping_experiment(dataset='cifar10', imb_factor=None, aggregator='pcgrad', 
+def run_grouping_experiment(runs=5, dataset='cifar10', imb_factor=None, aggregator='pcgrad', 
                            epochs=200, batch_size=256, seed=42, arch='resnet32', **kwargs):
     """
     Run a Class Clustering experiment with specified parameters
     
     Args:
+        runs: Number of runs
         dataset: Dataset to use ('cifar10', 'cifar100', 'cifar10-lt', 'cifar100-lt', etc.)
         imb_factor: Imbalance factor for long-tail datasets (50, 100, 200)
         aggregator: Multi-objective aggregation method
@@ -42,7 +43,7 @@ def run_grouping_experiment(dataset='cifar10', imb_factor=None, aggregator='pcgr
         cmd.extend(['--imb_factor', str(imb_factor)])
     
     # Add Class Clustering specific parameters with reasonable defaults
-    clustering_params = {
+    params = {
         'cluster_classes': kwargs.get('cluster_classes', True),
         'cluster_k': kwargs.get('cluster_k', 4),
         'bcl_temp': kwargs.get('bcl_temp', 0.1),
@@ -57,17 +58,17 @@ def run_grouping_experiment(dataset='cifar10', imb_factor=None, aggregator='pcgr
     
     # Add boolean flags
     for param in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout']:
-        if clustering_params[param]:
+        if params[param]:
             cmd.append(f'--{param}')
     
     # Add value parameters
-    for param, value in clustering_params.items():
+    for param, value in params.items():
         if param not in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout', 'sampler_milestones'] and value is not None:
             cmd.extend([f'--{param}', str(value)])
     
     # Add any additional kwargs
     for key, value in kwargs.items():
-        if key not in clustering_params:
+        if key not in params:
             if isinstance(value, bool) and value:
                 cmd.append(f'--{key}')
             elif not isinstance(value, bool) and value is not None:
@@ -75,15 +76,18 @@ def run_grouping_experiment(dataset='cifar10', imb_factor=None, aggregator='pcgr
     
     print(f"Running command: {' '.join(cmd)}")
     
-    try:
-        result = subprocess.run(cmd, check=True)
-        return result.returncode
-    except subprocess.CalledProcessError as e:
-        print(f"Error running experiment: {e}")
-        return e.returncode
-    except KeyboardInterrupt:
-        print("Experiment interrupted by user")
-        return 1
+    # Run the command
+    for run in range(runs):
+        print(f"Running run {run+1}/{runs}")
+        try:
+            result = subprocess.run(cmd, check=True)
+            return result.returncode
+        except subprocess.CalledProcessError as e:
+            print(f"Error running experiment: {e}")
+            return e.returncode
+        except KeyboardInterrupt:
+            print("Experiment interrupted by user")
+            return 1
 
 
 def main():
@@ -95,6 +99,9 @@ def main():
         'cifar100_balanced', 'cifar100_lt_50', 'cifar100_lt_100', 'cifar100_lt_200',
         'snake12_balanced', 'snake135_balanced'
     ], help='Predefined experiment configuration', required=True)
+
+    parser.add_argument('--runs', type=int, default=5,
+                        help='Number of runs')
     
     # Individual parameters
     parser.add_argument('--dataset', type=str, default='cifar10-lt',
@@ -175,6 +182,7 @@ def main():
             'cutout': args.cutout,
             'sampler': args.sampler,
             'sampler_milestones': args.sampler_milestones,
+            'runs': args.runs,
         })
         
         return run_grouping_experiment(**config)
@@ -199,6 +207,7 @@ def main():
             cutout=args.cutout,
             sampler=args.sampler,
             sampler_milestones=args.sampler_milestones,
+            runs=args.runs,
         )
 
 
