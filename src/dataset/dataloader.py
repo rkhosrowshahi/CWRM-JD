@@ -698,7 +698,7 @@ def get_dataset(dataset_name: str, data_dir: str = './data', imbalance_factor: i
         transform_list.append(transforms.Normalize(cifar100_mean, cifar100_std))
         basic_transform_list.append(transforms.Normalize(cifar100_mean, cifar100_std))
         transform_train = transforms.Compose(transform_list)
-        
+        basic_transform_train = transforms.Compose(basic_transform_list)
         transform_test = transforms.Compose([
             transforms.ToTensor(),
             transforms.Normalize(cifar100_mean, cifar100_std),
