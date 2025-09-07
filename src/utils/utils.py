@@ -134,7 +134,7 @@ def get_optimizer(optimizer_type: str, model: nn.Module, lr: float, momentum: fl
         raise ValueError(f'Unsupported optimizer: {optimizer_type}')
     return optimizer
 
-def create_model(type: str, num_classes: int, input_size: int, pretrained: bool):
+def create_model(type: str, num_classes: int, input_size: int):
     """
     Create ResNet model for classification.
     
@@ -142,7 +142,6 @@ def create_model(type: str, num_classes: int, input_size: int, pretrained: bool)
         type: Model architecture type ('resnet18', 'resnet50', etc.)
         num_classes: Number of output classes
         input_size: Input image size (32 for CIFAR, 224 for ImageNet)
-        pretrained: Whether to use pretrained weights
         
     Returns:
         Configured PyTorch model

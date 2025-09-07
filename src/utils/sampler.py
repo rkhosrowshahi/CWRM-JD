@@ -389,6 +389,122 @@ class ClassAwareSampler(torch.utils.data.sampler.Sampler):
 #     def __len__(self):
 #         return min(self.num_samples, len(self.active_indices))
     
+
+class ProgressiveWeightedSampler(torch.utils.data.sampler.Sampler):
+    """
+    Weighted sampler that anneals from head-dominant to uniform over epochs.
+    """
+    def __init__(self, dataset, beta0=1.0, beta1=0.0, total_epochs=200, anneal_epochs=None):
+        """
+        dataset: dataset object
+        beta0: initial exponent (head-dominant)
+        beta1: final exponent (uniform sampling)
+        total_epochs: total training epochs
+        anneal_epochs: number of epochs over which to anneal beta
+        """
+        self.dataset = dataset
+        self.labels = self.dataset.targets
+        self.n_samples = len(self.labels)
+        self.classes, self.class_counts = np.unique(self.labels, return_counts=True)
+        self.num_classes = len(self.classes)
+        self.beta0 = beta0
+        self.beta1 = beta1
+        self.total_epochs = total_epochs
+        self.anneal_epochs = anneal_epochs or (total_epochs // (3/2))
+        self.epoch = 0
+        
+        # Map label to index
+        self.class_to_idx = {c: i for i, c in enumerate(self.classes)}
+        
+        # Precompute mask for each class
+        self.class_masks = [np.where(self.labels == c)[0] for c in self.classes]
+        
+    def set_epoch(self, epoch):
+        """Set the current epoch to update sampling probabilities."""
+        self.epoch = epoch
+        t = min(self.epoch, self.anneal_epochs)
+        self.beta = self.beta0 + (self.beta1 - self.beta0) * t / self.anneal_epochs
+        
+        # Compute sampling probability per class
+        class_probs = self.class_counts.astype(float) ** self.beta
+        class_probs /= class_probs.sum()
+        self.sample_probs = np.zeros(self.n_samples, dtype=np.float32)
+        for i, c_mask in enumerate(self.class_masks):
+            self.sample_probs[c_mask] = class_probs[i] / len(c_mask)
+        
+    def __iter__(self):
+        indices = np.random.choice(
+            self.n_samples, size=self.n_samples, replace=True, p=self.sample_probs
+        )
+        return iter(indices)
+    
+    def __len__(self):
+        return self.n_samples
+
+
+class MilestoneSampler(torch.utils.data.sampler.Sampler):
+    """
+    PyTorch sampler with automatic head/medium/tail splitting and three milestones.
+    """
+    def __init__(self, dataset, total_epochs, milestones=[50, 150], 
+                 quantiles=(0.33, 0.66), replace=True):
+        """
+        dataset: dataset object
+        total_epochs: total training epochs
+        milestones: epoch to add classes
+        quantiles: fraction split for head/medium/tail (default: bottom 33%, middle 33%, top 33%)
+        replace: sample with replacement
+        """
+        self.labels = torch.tensor(dataset.targets)
+        self.n_samples = len(self.labels)
+        self.total_epochs = total_epochs
+        self.milestones = milestones
+        self.replace = replace
+        self.epoch = 0
+
+        # Compute class frequencies
+        self.classes, self.counts = torch.unique(self.labels, return_counts=True)
+        print(f'classes: {self.classes}, counts: {self.counts}')
+        # Determine head/medium/tail based on quantiles
+        q_low, q_high = torch.quantile(self.counts.float(), torch.tensor(quantiles))
+        self.head_classes = self.classes[self.counts > q_high]
+        self.tail_classes = self.classes[self.counts <= q_low]
+        self.medium_classes = self.classes[
+            (self.counts > q_low) & (self.counts <= q_high)
+        ]
+        print(f'head_classes: {self.head_classes}, medium_classes: {self.medium_classes}, tail_classes: {self.tail_classes}')
+
+        # Precompute masks
+        self.head_mask = torch.isin(self.labels, self.head_classes)
+        self.medium_mask = torch.isin(self.labels, self.medium_classes)
+        self.tail_mask = torch.isin(self.labels, self.tail_classes)
+
+        # Start with head only
+        self.active_indices = self.head_mask.nonzero(as_tuple=False).squeeze()
+        self.probs = torch.ones(len(self.active_indices)) / len(self.active_indices)
+
+    def set_epoch(self, epoch):
+        self.epoch = epoch
+        # Determine which classes are active based on milestones
+        if self.epoch < self.milestones[0]:
+            active_mask = self.head_mask
+        elif self.epoch < self.milestones[1]:
+            active_mask = self.head_mask | self.medium_mask
+        else:
+            active_mask = self.head_mask | self.medium_mask | self.tail_mask
+
+        self.active_indices = active_mask.nonzero(as_tuple=False).squeeze()
+        self.probs = torch.ones(len(self.active_indices), dtype=torch.float32)
+        self.probs /= self.probs.sum()
+
+    def __iter__(self):
+        idx = torch.multinomial(self.probs, num_samples=len(self.active_indices),
+                                replacement=self.replace)
+        return iter(self.active_indices[idx].tolist())
+
+    def __len__(self):
+        return len(self.active_indices)
+
 def get_sampler(sampler_name):
     if sampler_name == 'ib':
         return ClassAwareSampler
@@ -400,5 +516,9 @@ def get_sampler(sampler_name):
         return CBEffectNumSampler
     elif sampler_name == 'cbc':
         return CBConditionalSampler
+    elif sampler_name == 'pw': # progressive weighted sampler
+        return ProgressiveWeightedSampler
+    elif sampler_name == 'ms': # milestone sampler
+        return MilestoneSampler
     else:
         return None
