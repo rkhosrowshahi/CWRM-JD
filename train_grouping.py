@@ -55,13 +55,13 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             
             features, feat_mlp, logits, centers = model(inputs)
             # centers = centers[:num_classes]
-            centers = centers[:len(present_classes)]
+            centers = centers[:num_classes]
             _, f2, f3 = torch.split(feat_mlp, [batch_size, batch_size, batch_size], dim=0)
             feat_mlp = torch.cat([f2.unsqueeze(1), f3.unsqueeze(1)], dim=1)
             logits, _, __ = torch.split(logits, [batch_size, batch_size, batch_size], dim=0)
             features, _, __ = torch.split(features, [batch_size, batch_size, batch_size], dim=0)
             
-            bcl_loss = bcl_criterion(centers, feat_mlp, targets, len(present_classes))
+            bcl_loss = bcl_criterion(centers, feat_mlp, targets, num_classes)
             
         else:
             inputs, targets = inputs.to(device), targets.to(device)
@@ -84,16 +84,13 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             elif hasattr(weight_scheduler, 'get_weights_based_on_loss'):
                 class_weights = weight_scheduler.get_weights_based_on_loss(class_losses)  # shape [C]
 
-            
         # Compute cluster losses
         group_losses = []
-        present_classes = torch.unique(targets)
-        
         for cluster_idx, cluster in enumerate(class_clustering.class_clusters):
             if len(cluster) == 0:
                 continue
             # Find which classes in this cluster are present in the batch
-            cluster_tensor = torch.tensor(cluster, device=device)
+            cluster_tensor = torch.tensor(cluster)
             present_in_cluster = torch.isin(cluster_tensor, present_classes)
             # print(f"cluster {cluster_idx}, cluster: {cluster}, present in cluster: {present_in_cluster}")
             
@@ -480,7 +477,7 @@ def main(args):
             print(f"Cluster sizes: {class_clustering_info['cluster_sizes']}")
             print(f"Cluster number: {class_clustering_info['num_clusters']}")
 
-        bcl_criterion.cls_num_list = sampler.active_classes
+        # bcl_criterion.cls_num_list = sampler.active_classes
         
         # Train
         results = train_epoch(model, train_loader, criterion, bcl_criterion, 
