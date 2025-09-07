@@ -494,10 +494,10 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
             self.active_classes = self.head_classes
             active_mask = self.head_mask
         elif self.epoch < self.milestones[1]:
-            self.active_classes = self.head_classes | self.medium_classes
+            self.active_classes = torch.cat([self.head_classes, self.medium_classes])
             active_mask = self.head_mask | self.medium_mask
         else:
-            self.active_classes = self.head_classes | self.medium_classes | self.tail_classes
+            self.active_classes = torch.cat([self.head_classes, self.medium_classes, self.tail_classes])
             active_mask = self.head_mask | self.medium_mask | self.tail_mask
 
         self.active_indices = active_mask.nonzero(as_tuple=False).squeeze()
