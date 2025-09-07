@@ -241,7 +241,7 @@ def main(args):
         if args.sampler == 'pw':
             sampler = get_sampler(args.sampler)(train_dataset, beta0=1, beta1=0, total_epochs=args.epochs, anneal_epochs=150)
         elif args.sampler == 'ms':
-            sampler = get_sampler(args.sampler)(train_dataset, total_epochs=args.epochs, milestones=[50, 150])
+            sampler = get_sampler(args.sampler)(train_dataset, total_epochs=args.epochs, milestones=args.sampler_milestones)
         else:
             sampler = get_sampler(args.sampler)(train_dataset)
     
@@ -379,6 +379,7 @@ def main(args):
             "autoaug": args.autoaug,
             "cutout": args.cutout,
             "sampler": args.sampler,
+            "sampler_milestones": args.sampler_milestones,
             "arch": args.arch,
             "criterion": args.criterion,
             "norm_strategy": args.norm_strategy,
@@ -639,6 +640,9 @@ if __name__ == '__main__':
     parser.add_argument('--sampler', type=str, default='none',
                         choices=['none', 'ib', 'cb', 'en', 'cben', 'logcb', 'pw', 'ms'],
                         help='Data sampling strategy (none=random, ib=inverse, cb=class balanced, etc.)')
+
+    parser.add_argument('--sampler_milestones', type=str, default='50,100',
+                        help='Milestones for sampler')
     
     # ===== Model Architecture =====
     parser.add_argument('--arch', type=str, default='resnet18',

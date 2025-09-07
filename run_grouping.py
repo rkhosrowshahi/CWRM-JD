@@ -52,6 +52,7 @@ def run_grouping_experiment(dataset='cifar10', imb_factor=None, aggregator='pcgr
         'sampler': kwargs.get('sampler', 'none'),
         'autoaug': kwargs.get('autoaug', False),
         'cutout': kwargs.get('cutout', False),
+        'sampler_milestones': kwargs.get('sampler_milestones', '50,100'),
     }
     
     # Add boolean flags
@@ -61,7 +62,7 @@ def run_grouping_experiment(dataset='cifar10', imb_factor=None, aggregator='pcgr
     
     # Add value parameters
     for param, value in clustering_params.items():
-        if param not in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout'] and value is not None:
+        if param not in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout', 'sampler_milestones'] and value is not None:
             cmd.extend([f'--{param}', str(value)])
     
     # Add any additional kwargs
@@ -137,6 +138,9 @@ def main():
     parser.add_argument('--sampler', type=str, default='none',
                        choices=['none', 'ib', 'cb', 'en', 'cben', 'logcb', 'pw', 'ms'])
     
+    parser.add_argument('--sampler_milestones', type=str, default='50,100',
+                        help='Milestones for sampler')
+    
     args = parser.parse_args()
     
     # Predefined experiments
@@ -170,6 +174,7 @@ def main():
             'autoaug': args.autoaug,
             'cutout': args.cutout,
             'sampler': args.sampler,
+            'sampler_milestones': args.sampler_milestones,
         })
         
         return run_grouping_experiment(**config)
@@ -193,6 +198,7 @@ def main():
             autoaug=args.autoaug,
             cutout=args.cutout,
             sampler=args.sampler,
+            sampler_milestones=args.sampler_milestones,
         )
 
 
