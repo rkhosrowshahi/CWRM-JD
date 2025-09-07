@@ -45,7 +45,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
     
     for batch_idx, (inputs, targets) in enumerate(train_loader):
         batch_size = targets.size(0)
-        
+        present_classes = torch.unique(targets)
         # Forward pass
         optimizer.zero_grad()
         features = None
@@ -54,13 +54,14 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             inputs, targets = inputs.to(device), targets.to(device)
             
             features, feat_mlp, logits, centers = model(inputs)
-            centers = centers[:num_classes]
+            # centers = centers[:num_classes]
+            centers = centers[:len(present_classes)]
             _, f2, f3 = torch.split(feat_mlp, [batch_size, batch_size, batch_size], dim=0)
             feat_mlp = torch.cat([f2.unsqueeze(1), f3.unsqueeze(1)], dim=1)
             logits, _, __ = torch.split(logits, [batch_size, batch_size, batch_size], dim=0)
             features, _, __ = torch.split(features, [batch_size, batch_size, batch_size], dim=0)
-            present_classes = torch.unique(targets)
-            bcl_loss = bcl_criterion(centers, feat_mlp, targets, num_classes)
+            
+            bcl_loss = bcl_criterion(centers, feat_mlp, targets, len(present_classes))
             
         else:
             inputs, targets = inputs.to(device), targets.to(device)
@@ -118,13 +119,15 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             losses = group_losses
             
             if args.bcl_in_moo and bcl_loss > -1:
-                losses = torch.cat([losses, bcl_loss.unsqueeze(0)], dim=0)
+                bcl_loss_weighted = bcl_loss * 1.0
+                losses = torch.cat([losses, bcl_loss_weighted.unsqueeze(0)], dim=0)
                 backward(losses, aggregator=aggregator)
             else:
                 # Add BCL gradients if not in MOO
                 if bcl_loss > -1:
                     # Combine BCL loss for joint autograd
                     combined_loss = bcl_loss
+                    bcl_weight = 0.5
 
                     combined_grads = torch.autograd.grad(combined_loss, model.parameters(), 
                                                        create_graph=True, retain_graph=True)
@@ -133,9 +136,9 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     backward(losses, aggregator=aggregator)
                     for param, combined_g in zip(model.parameters(), combined_grads):
                         if combined_g is not None and param.grad is not None:
-                            param.grad += combined_g * 0.8
+                            param.grad += combined_g * bcl_weight
                         elif combined_g is not None and param.grad is None:
-                            param.grad = combined_g * 0.8
+                            param.grad = combined_g * bcl_weight
         else:
             # Fallback to standard backward pass if no aggregator is used meaning CE method
             total_loss.backward()

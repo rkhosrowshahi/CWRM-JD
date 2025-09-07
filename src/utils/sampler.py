@@ -447,7 +447,7 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
     PyTorch sampler with automatic head/medium/tail splitting and three milestones.
     """
     def __init__(self, dataset, total_epochs, milestones=[50, 150], 
-                 quantiles=(0.33, 0.66), replace=True):
+                 quantiles=(0.4, 0.7), replace=True):
         """
         dataset: dataset object
         total_epochs: total training epochs
