@@ -63,7 +63,7 @@ def run_grouping_experiment(runs=5, dataset='cifar10', imb_factor=None, aggregat
     
     # Add value parameters
     for param, value in params.items():
-        if param not in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout', 'sampler_milestones'] and value is not None:
+        if param not in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout'] and value is not None:
             cmd.extend([f'--{param}', str(value)])
     
     # Add any additional kwargs

@@ -462,6 +462,8 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
         self.replace = replace
         self.epoch = 0
 
+        print(f'MilestoneSampler milestones: {self.milestones}')
+
         # Compute class frequencies
         self.classes, self.counts = torch.unique(self.labels, return_counts=True)
         print(f'classes: {self.classes}, counts: {self.counts}')
@@ -483,14 +485,19 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
         self.active_indices = self.head_mask.nonzero(as_tuple=False).squeeze()
         self.probs = torch.ones(len(self.active_indices)) / len(self.active_indices)
 
+        self.active_classes = self.head_classes
+
     def set_epoch(self, epoch):
         self.epoch = epoch
         # Determine which classes are active based on milestones
         if self.epoch < self.milestones[0]:
+            self.active_classes = self.head_classes
             active_mask = self.head_mask
         elif self.epoch < self.milestones[1]:
+            self.active_classes = self.head_classes | self.medium_classes
             active_mask = self.head_mask | self.medium_mask
         else:
+            self.active_classes = self.head_classes | self.medium_classes | self.tail_classes
             active_mask = self.head_mask | self.medium_mask | self.tail_mask
 
         self.active_indices = active_mask.nonzero(as_tuple=False).squeeze()

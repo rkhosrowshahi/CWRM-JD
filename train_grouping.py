@@ -59,7 +59,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             feat_mlp = torch.cat([f2.unsqueeze(1), f3.unsqueeze(1)], dim=1)
             logits, _, __ = torch.split(logits, [batch_size, batch_size, batch_size], dim=0)
             features, _, __ = torch.split(features, [batch_size, batch_size, batch_size], dim=0)
-            
+            present_classes = torch.unique(targets)
             bcl_loss = bcl_criterion(centers, feat_mlp, targets, num_classes)
             
         else:
@@ -476,6 +476,8 @@ def main(args):
             print(f"Clusters: {class_clustering_info['class_clusters']}")
             print(f"Cluster sizes: {class_clustering_info['cluster_sizes']}")
             print(f"Cluster number: {class_clustering_info['num_clusters']}")
+
+        bcl_criterion.cls_num_list = sampler.active_classes
         
         # Train
         results = train_epoch(model, train_loader, criterion, bcl_criterion, 
