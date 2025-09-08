@@ -129,10 +129,10 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, js_criterion, opt
             # else:
             combined_loss = torch.tensor(0.0, device=device)
             if bcl_loss is not None:
-                combined_loss += bcl_loss * 0.5
+                combined_loss += bcl_loss * args.bcl_lambda
 
             if args.use_js and js_loss is not None:
-                combined_loss += js_loss * 1.0
+                combined_loss += js_loss * args.js_lambda
 
             if combined_loss > 0.0:
                 combined_grads = torch.autograd.grad(combined_loss, model.parameters(), 
@@ -422,9 +422,11 @@ def main(args):
             "aggregator": args.agg,
             "bcl_in_moo": args.bcl_in_moo,
             "bcl_temp": str(args.bcl_temp),
+            "bcl_lambda": str(args.bcl_lambda),
             "use_js": args.use_js,
             "js_in_moo": args.js_in_moo,
             "js_temp": str(args.js_temp),
+            "js_lambda": str(args.js_lambda),
             # Class Clustering specific parameters
             "cluster_k": args.cluster_k,
         },
@@ -763,6 +765,8 @@ if __name__ == '__main__':
                         help='BCL temperature')
     parser.add_argument('--bcl_in_moo', default=False, action='store_true',
                         help='Whether to use BCL in MOO or add to gradient aggregation')
+    parser.add_argument('--bcl_lambda', type=float, default=0.5,
+                        help='BCL lambda')
 
 
     # ===== Janson-Shannon Divergence =====
@@ -772,6 +776,8 @@ if __name__ == '__main__':
                         help='Whether to use JS in MOO or add to gradient aggregation')
     parser.add_argument('--js_temp', type=float, default=1.0,
                         help='JS temperature')
+    parser.add_argument('--js_lambda', type=float, default=0.1,
+                        help='JS lambda')
 
     # ===== Weight Scheduler =====
     parser.add_argument('--weight_scheduler', type=str, default=None,

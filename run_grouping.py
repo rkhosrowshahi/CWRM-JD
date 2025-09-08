@@ -48,6 +48,7 @@ def run_grouping_experiment(runs=5, dataset='cifar10', imb_factor=None, aggregat
         'cluster_k': kwargs.get('cluster_k', 4),
         'bcl_temp': kwargs.get('bcl_temp', 0.1),
         'bcl_in_moo': kwargs.get('bcl_in_moo', False),
+        'bcl_lambda': kwargs.get('bcl_lambda', 0.5),
         'weight_scheduler': kwargs.get('weight_scheduler', None),
         'norm_strategy': kwargs.get('norm_strategy', 'none'),
         'sampler': kwargs.get('sampler', 'none'),
@@ -57,16 +58,19 @@ def run_grouping_experiment(runs=5, dataset='cifar10', imb_factor=None, aggregat
         'use_js': kwargs.get('use_js', False),
         'js_in_moo': kwargs.get('js_in_moo', False),
         'js_temp': kwargs.get('js_temp', 1.0),
+        'js_lambda': kwargs.get('js_lambda', 0.1),
     }
+
+    boolean_params = ['cluster_classes', 'autoaug', 'cutout', 'use_js', 'bcl_in_moo', 'js_in_moo']
     
     # Add boolean flags
-    for param in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout', 'use_js', 'js_in_moo']:
+    for param in boolean_params:
         if params[param]:
             cmd.append(f'--{param}')
     
     # Add value parameters
     for param, value in params.items():
-        if param not in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout', 'use_js', 'js_in_moo'] and value is not None:
+        if param not in boolean_params and value is not None:
             cmd.extend([f'--{param}', str(value)])
     
     # Add any additional kwargs
@@ -138,6 +142,7 @@ def main():
     # BCL parameters
     parser.add_argument('--bcl_temp', type=float, default=0.1)
     parser.add_argument('--bcl_in_moo', default=False, action='store_true')
+    parser.add_argument('--bcl_lambda', type=float, default=0.5)
     
     # Weight scheduler
     parser.add_argument('--weight_scheduler', type=str, default=None,
@@ -161,7 +166,9 @@ def main():
                         help='Whether to use JS in MOO or add to gradient aggregation')
     parser.add_argument('--js_temp', type=float, default=1.0,
                         help='JS temperature')
-    
+    parser.add_argument('--js_lambda', type=float, default=0.1,
+                        help='JS lambda')
+
     args = parser.parse_args()
     
     # Predefined experiments
@@ -191,6 +198,7 @@ def main():
             'norm_strategy': args.norm_strategy,
             'bcl_temp': args.bcl_temp,
             'bcl_in_moo': args.bcl_in_moo,
+            'bcl_lambda': args.bcl_lambda,
             'weight_scheduler': args.weight_scheduler,
             'autoaug': args.autoaug,
             'cutout': args.cutout,
@@ -199,6 +207,7 @@ def main():
             'use_js': args.use_js,
             'js_in_moo': args.js_in_moo,
             'js_temp': args.js_temp,
+            'js_lambda': args.js_lambda,
             'runs': args.runs,
         })
         
@@ -219,6 +228,7 @@ def main():
             norm_strategy=args.norm_strategy,
             bcl_temp=args.bcl_temp,
             bcl_in_moo=args.bcl_in_moo,
+            bcl_lambda=args.bcl_lambda,
             weight_scheduler=args.weight_scheduler,
             autoaug=args.autoaug,
             cutout=args.cutout,
@@ -227,6 +237,7 @@ def main():
             use_js=args.use_js,
             js_in_moo=args.js_in_moo,
             js_temp=args.js_temp,
+            js_lambda=args.js_lambda,
             runs=args.runs,
         )
 
