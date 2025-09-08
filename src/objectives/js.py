@@ -33,7 +33,7 @@ class JSDivergenceLoss(nn.Module):
         self.old_model = copy.deepcopy(old_model).to(self.device).eval()
         for param in self.old_model.parameters():
             param.requires_grad = False  # freeze teacher
-        self.old_classes = old_classes
+        self.old_classes = torch.tensor(old_classes, device=self.device)
     def forward(self, inputs, new_logits, targets, batch_size):
         """
         Compute JS divergence between old model and new model logits.
@@ -47,7 +47,7 @@ class JSDivergenceLoss(nn.Module):
             JS divergence loss
         """
         if self.old_model is None:
-            return torch.tensor(+10, device=self.device)
+            return None
 
         if inputs.size(0) != batch_size:
             inputs = inputs[:batch_size]

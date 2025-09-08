@@ -119,33 +119,38 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, js_criterion, opt
         if len(group_losses) > 0 and aggregator is not None:
             losses = group_losses
             
-            if args.bcl_in_moo and bcl_loss is not None:
-                bcl_loss_weighted = bcl_loss * 1.0
-                losses = torch.cat([losses, bcl_loss_weighted.unsqueeze(0)], dim=0)
-                if args.use_js and args.js_in_moo and js_loss is not None:
-                    js_loss_weighted = js_loss * 1.0
-                    losses = torch.cat([losses, js_loss_weighted.unsqueeze(0)], dim=0)
-                backward(losses, aggregator=aggregator)
-            else:
-                # Add BCL gradients if not in MOO
-                if bcl_loss is not None:
-                    # Combine BCL loss for joint autograd
-                    combined_loss = bcl_loss
-                    bcl_weight = 0.5
-                    if args.use_js and js_loss is not None:
-                        js_loss_weighted = js_loss * 0.5
-                        combined_loss = combined_loss + js_loss_weighted
+            # if args.bcl_in_moo and bcl_loss is not None:
+            #     bcl_loss_weighted = bcl_loss * 1.0
+            #     losses = torch.cat([losses, bcl_loss_weighted.unsqueeze(0)], dim=0)
+            #     if args.use_js and args.js_in_moo and js_loss is not None:
+            #         js_loss_weighted = js_loss * 1.0
+            #         losses = torch.cat([losses, js_loss_weighted.unsqueeze(0)], dim=0)
+            #     backward(losses, aggregator=aggregator)
+            # else:
+            combined_loss = torch.tensor(0.0, device=device)
+            if bcl_loss is not None:
+                combined_loss += bcl_loss * 0.5
 
-                    combined_grads = torch.autograd.grad(combined_loss, model.parameters(), 
+            if args.use_js and js_loss is not None:
+                combined_loss += js_loss * 1.0
+
+            if combined_loss > 0.0:
+                combined_grads = torch.autograd.grad(combined_loss, model.parameters(), 
                                                        create_graph=True, retain_graph=True)
-                                                       
-                    # Compute multi-objective gradients
-                    backward(losses, aggregator=aggregator)
-                    for param, combined_g in zip(model.parameters(), combined_grads):
-                        if combined_g is not None and param.grad is not None:
-                            param.grad += combined_g * bcl_weight
-                        elif combined_g is not None and param.grad is None:
-                            param.grad = combined_g * bcl_weight
+                if args.bcl_in_moo:
+                    losses = torch.cat([losses, bcl_loss.unsqueeze(0)], dim=0)
+                backward(losses, aggregator=aggregator)                                      
+                for param, combined_g in zip(model.parameters(), combined_grads):
+                    if combined_g is not None and param.grad is not None:
+                        param.grad += combined_g
+                    elif combined_g is not None and param.grad is None:
+                        param.grad = combined_g
+            else:
+                if args.bcl_in_moo:
+                    losses = torch.cat([losses, bcl_loss.unsqueeze(0)], dim=0)
+                if args.use_js and args.js_in_moo:
+                    losses = torch.cat([losses, js_loss.unsqueeze(0)], dim=0)
+                backward(losses, aggregator=aggregator)
         else:
             # Fallback to standard backward pass if no aggregator is used meaning CE method
             total_loss.backward()
@@ -158,8 +163,9 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, js_criterion, opt
         running_accuracy.update(accuracy(logits, targets, topk=(1,))[0].item(), targets.size(0))
         current_f1 = f1_score(targets.cpu().numpy(), logits.max(1)[1].cpu().numpy(), average='weighted') * 100.0
         running_f1.update(current_f1, targets.size(0))
-        running_bcl_loss.update(bcl_loss.item() if bcl_loss is not None else np.inf, targets.size(0))
-        running_js_loss.update(js_loss.item() if js_loss is not None else np.inf, targets.size(0))  
+        running_bcl_loss.update(bcl_loss.item(), targets.size(0))
+        if js_loss is not None:
+            running_js_loss.update(js_loss.item(), targets.size(0))
         
         # Log every few batches
         if batch_idx % (num_batches // 10) == 0:
