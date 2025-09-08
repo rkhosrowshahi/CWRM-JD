@@ -573,6 +573,8 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
         self.per_cls_weights = self.compute_weights(self.active_classes) # mask on active classes
         self.probs = self.per_cls_weights / self.per_cls_weights.sum()
 
+        self.prev_classes = None
+
         # w = self.compute_weights_by_cben(np.arange(self.num_classes))
         # p = w / w.sum()
         # print(f'compute weights by cben: \n {w}, \n {p}')
@@ -621,17 +623,19 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
         #     self.state = 'head'
         #     active_mask = self.head_mask
         if self.epoch == self.milestones[0]:
+            self.prev_classes = self.active_classes.clone()
             self.active_classes = torch.cat([self.head_classes, self.medium_classes])
             self.state = 'medium'
             active_mask = self.head_mask | self.medium_mask
         elif self.epoch == self.milestones[1]:
+            self.prev_classes = self.active_classes.clone()
             self.active_classes = torch.cat([self.head_classes, self.medium_classes, self.tail_classes])
             self.state = 'tail'
             active_mask = self.head_mask | self.medium_mask | self.tail_mask
         else:
             self.state = 'cont'
-            self.active_classes = self.active_classes
-            active_mask = self.active_mask
+            # self.active_classes = self.active_classes
+            # active_mask = self.active_mask
 
         if self.state != 'cont':
             self.active_mask = active_mask

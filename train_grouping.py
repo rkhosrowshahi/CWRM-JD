@@ -65,7 +65,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, js_criterion, opt
             features, _, __ = torch.split(features, [batch_size, batch_size, batch_size], dim=0)
             
             bcl_loss = bcl_criterion(centers, feat_mlp, targets, num_classes)
-            js_loss = js_criterion(inputs, logits, batch_size)
+            js_loss = js_criterion(inputs, logits, targets, batch_size)
             
         else:
             inputs, targets = inputs.to(device), targets.to(device)
@@ -491,7 +491,7 @@ def main(args):
         if hasattr(sampler, 'set_epoch'):
             sampler.set_epoch(epoch)
             if sampler.state != 'head' and sampler.state != 'cont':
-                js_criterion.set_old_model(model)
+                js_criterion.set_old_model(model, sampler.prev_classes)
 
         if (hasattr(sampler, 'milestones') and (epoch) in sampler.milestones):
             if args.cluster_classes:

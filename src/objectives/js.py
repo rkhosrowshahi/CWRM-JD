@@ -26,14 +26,15 @@ class JSDivergenceLoss(nn.Module):
         self.alpha = alpha
         self.eps = eps
         self.device = device
+        self.old_classes = None
 
 
-    def set_old_model(self, old_model):
+    def set_old_model(self, old_model, old_classes):
         self.old_model = copy.deepcopy(old_model).to(self.device).eval()
         for param in self.old_model.parameters():
             param.requires_grad = False  # freeze teacher
-
-    def forward(self, inputs, new_logits, batch_size):
+        self.old_classes = old_classes
+    def forward(self, inputs, new_logits, targets, batch_size):
         """
         Compute JS divergence between old model and new model logits.
         
@@ -50,6 +51,11 @@ class JSDivergenceLoss(nn.Module):
 
         if inputs.size(0) != batch_size:
             inputs = inputs[:batch_size]
+
+        mask_samples = torch.isin(targets, self.old_classes)
+
+        inputs = inputs[mask_samples]
+        new_logits = new_logits[mask_samples]
 
         with torch.no_grad():
             # if isinstance(inputs, list):
