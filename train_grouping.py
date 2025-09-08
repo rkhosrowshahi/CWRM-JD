@@ -159,12 +159,16 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             
             # Get cluster info
             cluster_info = class_clustering.get_cluster_info()
+
+            counter = Counter(targets.tolist())
+            class_counts = [counter.get(i, 0) for i in range(num_classes)]
             
             print(f'Epoch: {epoch}, Batch: {batch_idx}, '
                   f'Acc: {curr_acc:.2f}%, F1: {curr_f1:.2f}%, '
                   f'CE Loss: {curr_loss:.4f}, '
                   f'BCL: {curr_bcl_loss:.4f}, '
-                  f'Group losses: {group_losses.detach().cpu()}')
+                  f'Group losses: {group_losses.detach().cpu()}, '
+                  f'Class counts: {class_counts}')
             
             # Log to wandb
             global_step = (epoch - 1) * num_batches + batch_idx

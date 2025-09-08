@@ -442,11 +442,83 @@ class ProgressiveWeightedSampler(torch.utils.data.sampler.Sampler):
         return self.n_samples
 
 
+# class MilestoneSampler(torch.utils.data.sampler.Sampler):
+#     """
+#     PyTorch sampler with automatic head/medium/tail splitting and three milestones.
+#     """
+#     def __init__(self, dataset, total_epochs, milestones=[50, 150], 
+#                  quantiles=(0.4, 0.7), replace=True):
+#         """
+#         dataset: dataset object
+#         total_epochs: total training epochs
+#         milestones: epoch to add classes
+#         quantiles: fraction split for head/medium/tail (default: bottom 33%, middle 33%, top 33%)
+#         replace: sample with replacement
+#         """
+#         self.labels = torch.tensor(dataset.targets)
+#         self.n_samples = len(self.labels)
+#         self.total_epochs = total_epochs
+#         self.milestones = milestones
+#         self.replace = replace
+#         self.epoch = 0
+
+#         print(f'MilestoneSampler milestones: {self.milestones}')
+
+#         # Compute class frequencies
+#         self.classes, self.counts = torch.unique(self.labels, return_counts=True)
+#         print(f'classes: {self.classes}, counts: {self.counts}')
+#         # Determine head/medium/tail based on quantiles
+#         q_low, q_high = torch.quantile(self.counts.float(), torch.tensor(quantiles))
+#         self.head_classes = self.classes[self.counts > q_high]
+#         self.tail_classes = self.classes[self.counts <= q_low]
+#         self.medium_classes = self.classes[
+#             (self.counts > q_low) & (self.counts <= q_high)
+#         ]
+#         print(f'head_classes: {self.head_classes}, medium_classes: {self.medium_classes}, tail_classes: {self.tail_classes}')
+
+#         # Precompute masks
+#         self.head_mask = torch.isin(self.labels, self.head_classes)
+#         self.medium_mask = torch.isin(self.labels, self.medium_classes)
+#         self.tail_mask = torch.isin(self.labels, self.tail_classes)
+
+#         # Start with head only
+#         self.active_indices = self.head_mask.nonzero(as_tuple=False).squeeze()
+#         self.probs = torch.ones(len(self.active_indices)) / len(self.active_indices)
+
+#         self.active_classes = self.head_classes
+
+#     def set_epoch(self, epoch):
+#         self.epoch = epoch
+#         # Determine which classes are active based on milestones
+#         if self.epoch < self.milestones[0]:
+#             self.active_classes = self.head_classes
+#             active_mask = self.head_mask
+#         elif self.epoch < self.milestones[1]:
+#             self.active_classes = torch.cat([self.head_classes, self.medium_classes])
+#             active_mask = self.head_mask | self.medium_mask
+#         else:
+#             self.active_classes = torch.cat([self.head_classes, self.medium_classes, self.tail_classes])
+#             active_mask = self.head_mask | self.medium_mask | self.tail_mask
+
+#         self.active_indices = active_mask.nonzero(as_tuple=False).squeeze()
+#         self.probs = torch.ones(len(self.active_indices), dtype=torch.float32)
+#         self.probs /= self.probs.sum()
+
+#     def __iter__(self):
+#         idx = torch.multinomial(self.probs, num_samples=len(self.active_indices),
+#                                 replacement=self.replace)
+#         return iter(self.active_indices[idx].tolist())
+
+#     def __len__(self):
+#         return len(self.active_indices)
+
+
+
 class MilestoneSampler(torch.utils.data.sampler.Sampler):
     """
     PyTorch sampler with automatic head/medium/tail splitting and three milestones.
     """
-    def __init__(self, dataset, total_epochs, milestones=[50, 150], 
+    def __init__(self, dataset, total_epochs, milestones=[50, 100], 
                  quantiles=(0.4, 0.7), replace=True):
         """
         dataset: dataset object
@@ -457,6 +529,7 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
         """
         self.labels = torch.tensor(dataset.targets)
         self.n_samples = len(self.labels)
+        self.num_classes = len(np.unique(self.labels))
         self.total_epochs = total_epochs
         self.milestones = milestones
         self.replace = replace
@@ -483,9 +556,56 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
 
         # Start with head only
         self.active_indices = self.head_mask.nonzero(as_tuple=False).squeeze()
-        self.probs = torch.ones(len(self.active_indices)) / len(self.active_indices)
-
         self.active_classes = self.head_classes
+
+        self.beta_a = 0.9999
+        self.beta_b = 1e-5
+
+        # initialize with uniform weights
+        self.per_cls_weights = torch.ones(self.num_classes)[self.active_classes]
+        self.probs = self.per_cls_weights / self.per_cls_weights.sum()
+
+        self.compute_weights = self.compute_weights_by_cben
+
+        # w = self.compute_weights_by_cben(np.arange(self.num_classes))
+        # p = w / w.sum()
+        # print(f'compute weights by cben: \n {w}, \n {p}')
+
+        # w = self.compute_weights_by_inverse(np.arange(self.num_classes))
+        # p = w / w.sum()
+        # print(f'compute weights by inverse: \n {w}, \n {p}')
+
+        # w = self.compute_weights_by_log_inverse(np.arange(self.num_classes))
+        # p = w / w.sum()
+        # print(f'compute weights by log inverse: \n {w}, \n {p}')
+
+    # CIFAR10-LT-100: probs = tensor([0.0051, 0.0077, 0.0121, 0.0195, 0.0319, 0.0524, 0.0868, 0.1443, 0.2410, 0.3994])
+    def compute_weights_by_cben(self, active_classes): 
+        active_counts = self.counts[active_classes]
+        delta = torch.log(active_counts.float())
+        delta = delta.max()-delta
+        delta = (delta - delta.min())/(delta.max() - delta.min())   
+        beta = self.beta_a + self.beta_b*delta
+                
+        effective_num = 1.0 - torch.pow(beta, active_counts)
+        per_cls_weights = (1.0 - beta) / effective_num # for balanced sampling with effective number of samples
+        return per_cls_weights
+
+    # CIFAR10-LT-100: probs = tensor([0.0208, 0.0312, 0.0448, 0.0617, 0.0814, 0.1033, 0.1267, 0.1513, 0.1767, 0.2021])
+    def compute_weights_by_inverse(self, active_classes):
+        beta = 0.5
+        active_counts = self.counts[active_classes]
+        inverse_freq = 1.0 / active_counts.float()
+        per_cls_weights = torch.log1p(inverse_freq / inverse_freq.min() * beta)
+        return per_cls_weights
+
+    # CIFAR10-LT-100: probs = tensor([0.0687, 0.0731, 0.0781, 0.0838, 0.0904, 0.0982, 0.1074, 0.1185, 0.1324, 0.1495])
+    def compute_weights_by_log_inverse(self, active_classes): # 
+        beta = 0.5
+        active_counts = self.counts[active_classes]
+        log_freq = torch.log(active_counts.float())
+        per_cls_weights = 1 / log_freq
+        return per_cls_weights
 
     def set_epoch(self, epoch):
         self.epoch = epoch
@@ -500,14 +620,26 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
             self.active_classes = torch.cat([self.head_classes, self.medium_classes, self.tail_classes])
             active_mask = self.head_mask | self.medium_mask | self.tail_mask
 
+        print(f'Active classes: {self.active_classes}')
         self.active_indices = active_mask.nonzero(as_tuple=False).squeeze()
-        self.probs = torch.ones(len(self.active_indices), dtype=torch.float32)
-        self.probs /= self.probs.sum()
+
+        self.per_cls_weights = self.compute_weights(self.active_classes) # mask on active classes
+        self.probs = self.per_cls_weights / self.per_cls_weights.sum()
+        print(f'Per class probabilities: {self.probs}')
 
     def __iter__(self):
-        idx = torch.multinomial(self.probs, num_samples=len(self.active_indices),
-                                replacement=self.replace)
-        return iter(self.active_indices[idx].tolist())
+        weights = []
+        for idx in self.active_indices:
+            label = self.labels[idx]
+            weights.append(self.probs[label])
+        weights = torch.DoubleTensor(weights)
+        num_samples_to_draw = min(self.n_samples, len(self.active_indices))
+        sampled_positions = torch.multinomial(weights, num_samples=num_samples_to_draw,
+                                replacement=self.replace).tolist()
+        # Map positions back to actual dataset indices
+        sampled_indices = [self.active_indices[pos] for pos in sampled_positions]
+        return iter(sampled_indices)
+        
 
     def __len__(self):
         return len(self.active_indices)
