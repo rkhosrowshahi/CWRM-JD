@@ -375,7 +375,7 @@ def main(args):
     # Setup wandb
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     wandb_kwargs = {
-        "project": f"mo-ltl-with-class-clustering-{args.dataset}-{args.arch}",
+        "project": f"mo-ltl-with-class-clustering-{args.dataset}-{args.imb_factor}-{args.arch}",
         "name": f"{args.agg}-{timestamp}",
         "config": {
             "timestamp": timestamp,
