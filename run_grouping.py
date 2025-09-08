@@ -81,13 +81,16 @@ def run_grouping_experiment(runs=5, dataset='cifar10', imb_factor=None, aggregat
         print(f"Running run {run+1}/{runs}")
         try:
             result = subprocess.run(cmd, check=True)
-            return result.returncode
+            print(f"Run {run+1} completed successfully")
         except subprocess.CalledProcessError as e:
-            print(f"Error running experiment: {e}")
+            print(f"Error running experiment run {run+1}: {e}")
             return e.returncode
         except KeyboardInterrupt:
             print("Experiment interrupted by user")
             return 1
+    
+    print(f"All {runs} runs completed successfully")
+    return 0
 
 
 def main():
