@@ -54,16 +54,19 @@ def run_grouping_experiment(runs=5, dataset='cifar10', imb_factor=None, aggregat
         'autoaug': kwargs.get('autoaug', False),
         'cutout': kwargs.get('cutout', False),
         'sampler_milestones': kwargs.get('sampler_milestones', '50,100'),
+        'use_js': kwargs.get('use_js', False),
+        'js_in_moo': kwargs.get('js_in_moo', False),
+        'js_temp': kwargs.get('js_temp', 1.0),
     }
     
     # Add boolean flags
-    for param in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout']:
+    for param in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout', 'use_js', 'js_in_moo']:
         if params[param]:
             cmd.append(f'--{param}')
     
     # Add value parameters
     for param, value in params.items():
-        if param not in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout'] and value is not None:
+        if param not in ['cluster_classes', 'bcl_in_moo', 'autoaug', 'cutout', 'use_js', 'js_in_moo'] and value is not None:
             cmd.extend([f'--{param}', str(value)])
     
     # Add any additional kwargs
@@ -150,6 +153,14 @@ def main():
     
     parser.add_argument('--sampler_milestones', type=str, default='50,100',
                         help='Milestones for sampler')
+
+    # Janson-Shannon Divergence
+    parser.add_argument('--use_js', default=False, action='store_true',
+                        help='Whether to use JS loss')
+    parser.add_argument('--js_in_moo', default=False, action='store_true',
+                        help='Whether to use JS in MOO or add to gradient aggregation')
+    parser.add_argument('--js_temp', type=float, default=1.0,
+                        help='JS temperature')
     
     args = parser.parse_args()
     
@@ -185,6 +196,9 @@ def main():
             'cutout': args.cutout,
             'sampler': args.sampler,
             'sampler_milestones': args.sampler_milestones,
+            'use_js': args.use_js,
+            'js_in_moo': args.js_in_moo,
+            'js_temp': args.js_temp,
             'runs': args.runs,
         })
         
@@ -210,6 +224,9 @@ def main():
             cutout=args.cutout,
             sampler=args.sampler,
             sampler_milestones=args.sampler_milestones,
+            use_js=args.use_js,
+            js_in_moo=args.js_in_moo,
+            js_temp=args.js_temp,
             runs=args.runs,
         )
 

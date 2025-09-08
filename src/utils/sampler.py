@@ -555,17 +555,23 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
         self.tail_mask = torch.isin(self.labels, self.tail_classes)
 
         # Start with head only
-        self.active_indices = self.head_mask.nonzero(as_tuple=False).squeeze()
+        self.active_mask = self.head_mask
+        self.active_indices = self.active_mask.nonzero(as_tuple=False).squeeze()
         self.active_classes = self.head_classes
+        self.state = 'head'
 
         self.beta_a = 0.9999
         self.beta_b = 1e-5
 
         # initialize with uniform weights
-        self.per_cls_weights = torch.ones(self.num_classes)[self.active_classes]
-        self.probs = self.per_cls_weights / self.per_cls_weights.sum()
+        # self.per_cls_weights = torch.ones(self.num_classes)[self.active_classes]
+        # self.probs = self.per_cls_weights / self.per_cls_weights.sum()
 
         self.compute_weights = self.compute_weights_by_cben
+        self.active_indices = self.active_mask.nonzero(as_tuple=False).squeeze()
+
+        self.per_cls_weights = self.compute_weights(self.active_classes) # mask on active classes
+        self.probs = self.per_cls_weights / self.per_cls_weights.sum()
 
         # w = self.compute_weights_by_cben(np.arange(self.num_classes))
         # p = w / w.sum()
@@ -610,22 +616,34 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
     def set_epoch(self, epoch):
         self.epoch = epoch
         # Determine which classes are active based on milestones
-        if self.epoch < self.milestones[0]:
-            self.active_classes = self.head_classes
-            active_mask = self.head_mask
-        elif self.epoch < self.milestones[1]:
+        # if self.epoch < self.milestones[0]:
+        #     self.active_classes = self.head_classes
+        #     self.state = 'head'
+        #     active_mask = self.head_mask
+        if self.epoch == self.milestones[0]:
             self.active_classes = torch.cat([self.head_classes, self.medium_classes])
+            self.state = 'medium'
             active_mask = self.head_mask | self.medium_mask
-        else:
+        elif self.epoch == self.milestones[1]:
             self.active_classes = torch.cat([self.head_classes, self.medium_classes, self.tail_classes])
+            self.state = 'tail'
             active_mask = self.head_mask | self.medium_mask | self.tail_mask
+        else:
+            self.state = 'cont'
+            self.active_classes = self.active_classes
+            active_mask = self.active_mask
 
+        if self.state != 'cont':
+            self.active_mask = active_mask
+            self.active_indices = active_mask.nonzero(as_tuple=False).squeeze()
+
+            self.per_cls_weights = self.compute_weights(self.active_classes) # mask on active classes
+            self.probs = self.per_cls_weights / self.per_cls_weights.sum()
+            
+        print(f'Sampling state: {self.state}')
         print(f'Active classes: {self.active_classes}')
-        self.active_indices = active_mask.nonzero(as_tuple=False).squeeze()
-
-        self.per_cls_weights = self.compute_weights(self.active_classes) # mask on active classes
-        self.probs = self.per_cls_weights / self.per_cls_weights.sum()
         print(f'Per class probabilities: {self.probs}')
+
 
     def __iter__(self):
         weights = []

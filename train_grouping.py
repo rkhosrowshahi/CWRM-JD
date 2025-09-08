@@ -18,6 +18,7 @@ from torch.utils.data import DataLoader
 from torchjd import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
 from sklearn.metrics import f1_score
+from src.objectives.js import JSDivergenceLoss
 from src.clustering import GradCluster
 from src.objectives.bcl import BalSCL
 from src.dataset.dataloader import get_dataset
@@ -29,7 +30,7 @@ from src.utils.sampler import get_sampler
 from src.weightening import *
 
 
-def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, sampler,
+def train_epoch(model, train_loader, criterion, bcl_criterion, js_criterion, optimizer, aggregator, sampler,
                      class_clustering, weight_scheduler, epoch, num_classes, class_counts, device, args):
     """Train for one epoch using Class Clustering."""
     model.train()
@@ -39,9 +40,11 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
     running_accuracy = AverageMeter("Acc@1", ":6.2f")
     running_f1 = AverageMeter("F1", ":6.2f")
     running_bcl_loss = AverageMeter("BCL_Loss", ":.4e")
+    running_js_loss = AverageMeter("JS_Loss", ":.4e")
 
     num_batches = len(train_loader)
-    bcl_loss = torch.tensor(-1, device=device)
+    bcl_loss = None # initialize with a large value
+    js_loss = None # initialize with a large value
     
     for batch_idx, (inputs, targets) in enumerate(train_loader):
         batch_size = targets.size(0)
@@ -62,11 +65,12 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             features, _, __ = torch.split(features, [batch_size, batch_size, batch_size], dim=0)
             
             bcl_loss = bcl_criterion(centers, feat_mlp, targets, num_classes)
+            js_loss = js_criterion(inputs, logits, batch_size)
             
         else:
             inputs, targets = inputs.to(device), targets.to(device)
             logits = model(inputs, return_logits=True)
-
+                
         ce_loss = F.cross_entropy(logits, targets, reduction='none')
         total_loss = ce_loss.mean()
 
@@ -115,16 +119,22 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
         if len(group_losses) > 0 and aggregator is not None:
             losses = group_losses
             
-            if args.bcl_in_moo and bcl_loss > -1:
+            if args.bcl_in_moo and bcl_loss is not None:
                 bcl_loss_weighted = bcl_loss * 1.0
                 losses = torch.cat([losses, bcl_loss_weighted.unsqueeze(0)], dim=0)
+                if args.use_js and args.js_in_moo and js_loss is not None:
+                    js_loss_weighted = js_loss * 1.0
+                    losses = torch.cat([losses, js_loss_weighted.unsqueeze(0)], dim=0)
                 backward(losses, aggregator=aggregator)
             else:
                 # Add BCL gradients if not in MOO
-                if bcl_loss > -1:
+                if bcl_loss is not None:
                     # Combine BCL loss for joint autograd
                     combined_loss = bcl_loss
                     bcl_weight = 0.5
+                    if args.use_js and js_loss is not None:
+                        js_loss_weighted = js_loss * 0.5
+                        combined_loss = combined_loss + js_loss_weighted
 
                     combined_grads = torch.autograd.grad(combined_loss, model.parameters(), 
                                                        create_graph=True, retain_graph=True)
@@ -148,7 +158,8 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
         running_accuracy.update(accuracy(logits, targets, topk=(1,))[0].item(), targets.size(0))
         current_f1 = f1_score(targets.cpu().numpy(), logits.max(1)[1].cpu().numpy(), average='weighted') * 100.0
         running_f1.update(current_f1, targets.size(0))
-        running_bcl_loss.update(bcl_loss.item(), targets.size(0))
+        running_bcl_loss.update(bcl_loss.item() if bcl_loss is not None else np.inf, targets.size(0))
+        running_js_loss.update(js_loss.item() if js_loss is not None else np.inf, targets.size(0))  
         
         # Log every few batches
         if batch_idx % (num_batches // 10) == 0:
@@ -156,7 +167,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             curr_acc = running_accuracy.avg
             curr_f1 = running_f1.avg
             curr_bcl_loss = running_bcl_loss.avg
-            
+            curr_js_loss = running_js_loss.avg
             # Get cluster info
             cluster_info = class_clustering.get_cluster_info()
 
@@ -167,6 +178,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                   f'Acc: {curr_acc:.2f}%, F1: {curr_f1:.2f}%, '
                   f'CE Loss: {curr_loss:.4f}, '
                   f'BCL: {curr_bcl_loss:.4f}, '
+                  f'JS: {curr_js_loss:.4f}, '
                   f'Group losses: {group_losses.detach().cpu()}, '
                   f'Class counts: {class_counts}')
             
@@ -178,6 +190,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                 'Train/batch_f1': curr_f1,
                 'Train/num_clusters': cluster_info["num_clusters"],
                 'Train/bcl_loss': curr_bcl_loss,
+                'Train/js_loss': curr_js_loss,
                 'Global step': global_step
             }
 
@@ -200,7 +213,8 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
         'total_loss': running_total_loss.avg,
         'total_accuracy': running_accuracy.avg,
         'f1': running_f1.avg,
-        'bcl_loss': running_bcl_loss.avg
+        'bcl_loss': running_bcl_loss.avg,
+        'js_loss': running_js_loss.avg
     }
 
 
@@ -293,6 +307,7 @@ def main(args):
 
     ce_criterion = nn.CrossEntropyLoss(reduction='none')
     bcl_criterion = BalSCL(cls_num_list=class_counts, temperature=args.bcl_temp)
+    js_criterion = JSDivergenceLoss(old_model=None, num_classes=num_classes, temperature=args.js_temp)
         
     # Setup optimizer and scheduler
     optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, 
@@ -401,6 +416,9 @@ def main(args):
             "aggregator": args.agg,
             "bcl_in_moo": args.bcl_in_moo,
             "bcl_temp": str(args.bcl_temp),
+            "use_js": args.use_js,
+            "js_in_moo": args.js_in_moo,
+            "js_temp": str(args.js_temp),
             # Class Clustering specific parameters
             "cluster_k": args.cluster_k,
         },
@@ -472,6 +490,8 @@ def main(args):
         
         if hasattr(sampler, 'set_epoch'):
             sampler.set_epoch(epoch)
+            if sampler.state != 'head' and sampler.state != 'cont':
+                js_criterion.set_old_model(model)
 
         if (hasattr(sampler, 'milestones') and (epoch) in sampler.milestones):
             if args.cluster_classes:
@@ -484,15 +504,15 @@ def main(args):
         # bcl_criterion.cls_num_list = sampler.active_classes
         
         # Train
-        results = train_epoch(model, train_loader, criterion, bcl_criterion, 
-                                  optimizer, aggregator, sampler, class_clustering,
-                                  weight_scheduler, 
-                                  epoch, num_classes, class_counts, device, args)
+        results = train_epoch(model, train_loader, criterion, bcl_criterion, js_criterion, 
+                            optimizer, aggregator, sampler, class_clustering, weight_scheduler,
+                            epoch, num_classes, class_counts, device, args)
 
         train_total_loss = results['total_loss']
         train_acc = results['total_accuracy']
         train_f1 = results['f1']
         bcl_loss = results['bcl_loss']
+        js_loss = results['js_loss']
         class_clustering_info = class_clustering.get_cluster_info()
         
         # Evaluate
@@ -531,6 +551,7 @@ def main(args):
             'Train/total_loss': train_total_loss,
             'Train/accuracy': train_acc,
             'Train/bcl_loss': bcl_loss,
+            'Train/js_loss': js_loss,
             'Test/total_loss': test_total_loss,
             'Test/class_avg_losses': test_class_losses.mean().item(),
             'Test/accuracy': test_acc,
@@ -608,6 +629,7 @@ def main(args):
         'Final/test_class_avg_losses': np.mean(test_class_losses),
         'Final/train_accuracy': train_acc,
         'Final/train_loss': train_total_loss,
+        'Final/train_js_loss': js_loss,
         'Final/test_loss_hypervolume': test_loss_hypervolume,
         'Final/test_accuracy_hypervolume': test_accuracy_hypervolume,
         'Final/num_clusters': class_clustering_info["num_clusters"],
@@ -735,6 +757,15 @@ if __name__ == '__main__':
                         help='BCL temperature')
     parser.add_argument('--bcl_in_moo', default=False, action='store_true',
                         help='Whether to use BCL in MOO or add to gradient aggregation')
+
+
+    # ===== Janson-Shannon Divergence =====
+    parser.add_argument('--use_js', default=False, action='store_true',
+                        help='Whether to use JS loss')
+    parser.add_argument('--js_in_moo', default=False, action='store_true',
+                        help='Whether to use JS in MOO or add to gradient aggregation')
+    parser.add_argument('--js_temp', type=float, default=1.0,
+                        help='JS temperature')
 
     # ===== Weight Scheduler =====
     parser.add_argument('--weight_scheduler', type=str, default=None,
