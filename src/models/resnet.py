@@ -209,7 +209,7 @@ class NormedLinear(nn.Module):
         return self.s * out
 
 class BCLModel(nn.Module):
-    def __init__(self, num_classes=100, name='resnet32', head='mlp', use_norm=True, feat_dim=128):
+    def __init__(self, num_classes=100, name='resnet32', head='mlp', use_norm=False, feat_dim=128):
         super(BCLModel, self).__init__()
         model_fun, in_dim = model_dict[name]
         self.encoder = model_fun(num_classes=num_classes)
