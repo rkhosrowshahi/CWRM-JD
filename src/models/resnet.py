@@ -218,7 +218,7 @@ class BCLModel(nn.Module):
                 self.fc = NormedLinear(in_dim, num_classes)
             else:
                 self.fc = nn.Linear(in_dim, num_classes)
-            mid_dim = 128
+            mid_dim = 512
             self.head = nn.Sequential(nn.Linear(in_dim, mid_dim), nn.BatchNorm1d(mid_dim), nn.ReLU(inplace=True),
                                       nn.Linear(mid_dim, feat_dim))
             self.head_center = nn.Sequential(nn.Linear(in_dim, mid_dim), nn.BatchNorm1d(mid_dim), nn.ReLU(inplace=True),
