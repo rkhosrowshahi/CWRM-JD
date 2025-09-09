@@ -393,7 +393,12 @@ def evaluate(model, test_loader, criterion, device, num_classes, many_classes=No
             losses = criterion(logits, targets)
             
             test_total_loss.update(losses.mean().item(), batch_size)
-            test_class_losses += losses
+            # test_class_losses += losses
+
+            for c in range(num_classes):
+                mask = (targets == c)
+                if mask.any():
+                    test_class_losses[c] += torch.functional.F.cross_entropy(logits[mask], targets[mask])
             
             # Compute accuracy
             _, pred = logits.max(1)
