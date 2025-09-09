@@ -78,5 +78,6 @@ class JSDivergenceLoss(nn.Module):
         kl_qm = torch.sum(q * torch.log((q + self.eps) / (m + self.eps)), dim=1)
         js_div = 0.5 * (kl_pm + kl_qm)
         js_loss = torch.mean(js_div)
+        js_loss = (self.T**2) * js_loss
 
         return js_loss

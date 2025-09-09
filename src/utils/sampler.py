@@ -575,18 +575,6 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
 
         self.prev_classes = None
 
-        # w = self.compute_weights_by_cben(np.arange(self.num_classes))
-        # p = w / w.sum()
-        # print(f'compute weights by cben: \n {w}, \n {p}')
-
-        # w = self.compute_weights_by_inverse(np.arange(self.num_classes))
-        # p = w / w.sum()
-        # print(f'compute weights by inverse: \n {w}, \n {p}')
-
-        # w = self.compute_weights_by_log_inverse(np.arange(self.num_classes))
-        # p = w / w.sum()
-        # print(f'compute weights by log inverse: \n {w}, \n {p}')
-
     # CIFAR10-LT-100: probs = tensor([0.0051, 0.0077, 0.0121, 0.0195, 0.0319, 0.0524, 0.0868, 0.1443, 0.2410, 0.3994])
     def compute_weights_by_cben(self, active_classes): 
         active_counts = self.counts[active_classes]
