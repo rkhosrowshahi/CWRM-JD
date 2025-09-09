@@ -509,6 +509,9 @@ def main(args):
             print(f"Cluster sizes: {class_clustering_info['cluster_sizes']}")
             print(f"Cluster number: {class_clustering_info['num_clusters']}")
 
+        if epoch == lr_milestones[0]:
+            args.use_js = False
+
         # bcl_criterion.cls_num_list = sampler.active_classes
         
         # Train
