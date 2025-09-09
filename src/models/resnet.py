@@ -211,18 +211,18 @@ class NormedLinear(nn.Module):
 class BCLModel(nn.Module):
     def __init__(self, num_classes=100, name='resnet32', head='mlp', use_norm=True, feat_dim=128):
         super(BCLModel, self).__init__()
-        model_fun, dim_in = model_dict[name]
+        model_fun, in_dim = model_dict[name]
         self.encoder = model_fun(num_classes=num_classes)
         if head == 'mlp':
             if use_norm:
-                self.fc = NormedLinear(dim_in, num_classes)
+                self.fc = NormedLinear(in_dim, num_classes)
             else:
-                self.fc = nn.Linear(dim_in, num_classes)
-            dim_mid = 1024
-            self.head = nn.Sequential(nn.Linear(dim_in, dim_mid), nn.BatchNorm1d(dim_mid), nn.ReLU(inplace=True),
-                                      nn.Linear(dim_mid, feat_dim))
-            self.head_center = nn.Sequential(nn.Linear(dim_in, dim_mid), nn.BatchNorm1d(dim_mid), nn.ReLU(inplace=True),
-                                         nn.Linear(dim_mid, feat_dim))
+                self.fc = nn.Linear(in_dim, num_classes)
+            mid_dim = 128
+            self.head = nn.Sequential(nn.Linear(in_dim, mid_dim), nn.BatchNorm1d(mid_dim), nn.ReLU(inplace=True),
+                                      nn.Linear(mid_dim, feat_dim))
+            self.head_center = nn.Sequential(nn.Linear(in_dim, mid_dim), nn.BatchNorm1d(mid_dim), nn.ReLU(inplace=True),
+                                         nn.Linear(mid_dim, feat_dim))
 
     def forward(self, x, return_logits=False):
         feat = self.encoder(x)
