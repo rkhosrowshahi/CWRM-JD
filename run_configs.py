@@ -59,9 +59,24 @@ def parse_yaml_config(config_path):
     return config
 
 
+def get_python_executable():
+    """
+    Return the Python executable to use for subprocess calls.
+
+    Preference is to use the *current* interpreter (sys.executable) so that if the
+    user runs this script with `python3` (or within a venv), child processes use
+    the same Python as well.
+    """
+    if sys.executable:
+        return str(Path(sys.executable))
+
+    # Extremely rare fallback (embedded interpreters, etc.)
+    return "python3" if sys.version_info[0] >= 3 else "python"
+
+
 def build_command(config_dict, script_path='train.py'):
     """Build command-line arguments from config dictionary."""
-    cmd = ['python', script_path]
+    cmd = [get_python_executable(), script_path]
     
     # Boolean flags that need special handling
     boolean_flags = ['autoaug', 'cutout', 'pretrained', 'bcl_in_moo', 'progressive']
