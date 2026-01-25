@@ -24,7 +24,7 @@ from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
 from src.objectives.bcl import BalSCL
 from src.progressive import ProgressiveClassAddition
 from src.dataset.dataloader import get_dataset
-from src.jd import NUPGrad, PNUPGrad, RobustAlignedMTL, AdaptiveAlignedMTL, RobustPCGrad
+from src.jd import NUPGrad, PNUPGrad
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
@@ -345,33 +345,8 @@ def main(args):
             aggregator = UPGrad()
         elif args.agg == 'pcgrad':
             aggregator = PCGrad()
-        elif args.agg == 'pcgrad_robust':
-            aggregator = RobustPCGrad(
-                reg_eps=1e-6,
-                max_norm=100.0,
-                fallback_to_mean=True,
-                use_double_precision=False,
-                verbose=True
-            )
         elif args.agg == 'amtl':
             aggregator = AlignedMTL()
-        elif args.agg == 'amtl_robust':
-            # Use a more robust version of AlignedMTL with error handling
-            aggregator = RobustAlignedMTL(
-                reg_eps=1e-6,
-                fallback_to_mean=True,
-                use_double_precision=False,
-                verbose=True
-            )
-        elif args.agg == 'amtl_adaptive':
-            # Use an adaptive version of AlignedMTL that adjusts regularization
-            aggregator = AdaptiveAlignedMTL(
-                base_reg_eps=1e-6,
-                max_reg_eps=1e-3,
-                condition_threshold=1e12,
-                fallback_to_mean=True,
-                verbose=True
-            )
         elif args.agg == 'imtlg':
             aggregator = IMTLG()
         elif args.agg == 'mgda':

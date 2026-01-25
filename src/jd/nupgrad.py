@@ -4,7 +4,7 @@ import torch
 from torch import Tensor
 
 from torchjd.aggregation._aggregator_bases import GramianWeightedAggregator
-from torchjd.aggregation._mean import _MeanWeighting
+from torchjd.aggregation._mean import MeanWeighting
 from torchjd.aggregation._utils.dual_cone import project_weights
 from torchjd.aggregation._utils.gramian import normalize, regularize
 from torchjd.aggregation._utils.non_differentiable import raise_non_differentiable_error
