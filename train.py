@@ -230,7 +230,8 @@ def main(args):
         torch.manual_seed(args.seed)
         np.random.seed(args.seed)
         random.seed(args.seed)
-        torch.cuda.manual_seed(args.seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed(args.seed)
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
     
@@ -242,8 +243,18 @@ def main(args):
     os.makedirs(args.save_dir, exist_ok=True)
     
     # Device setup
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    logger.info(f'Using device: {device}')
+    if torch.cuda.is_available() and args.gpu_id is not None and args.gpu_id >= 0:
+        if args.gpu_id >= torch.cuda.device_count():
+            raise ValueError(
+                f"--gpu_id {args.gpu_id} is out of range. "
+                f"Available CUDA devices: 0..{torch.cuda.device_count() - 1}"
+            )
+        torch.cuda.set_device(args.gpu_id)
+        device = torch.device(f'cuda:{args.gpu_id}')
+        logger.info(f'Using device: {device} ({torch.cuda.get_device_name(args.gpu_id)})')
+    else:
+        device = torch.device('cpu')
+        logger.info('Using device: cpu')
     
     # Log initial memory usage
     log_memory_usage(logger, "Initial")
@@ -406,6 +417,7 @@ def main(args):
             "momentum": str(args.momentum),
             "num_classes": str(num_classes),
             "seed": str(args.seed),
+            "gpu_id": str(args.gpu_id),
             "aggregator": args.agg,
             "bcl_in_moo": args.bcl_in_moo,
             "bcl_temp": str(args.bcl_temp),
@@ -797,6 +809,9 @@ if __name__ == '__main__':
                         help='Learning rate decay milestones (comma-separated epochs)')
     
     # ===== Training Configuration =====
+    parser.add_argument('--gpu_id', '--gpu', type=int, default=0,
+                        help='CUDA GPU id to use (e.g. 0). Use -1 for CPU.')
+
     parser.add_argument('--batch_size', type=int, default=256,
                         help='Training batch size')
     

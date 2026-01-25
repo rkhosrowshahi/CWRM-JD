@@ -94,6 +94,10 @@ def run_experiment(config_path, dry_run=False, script_path='train.py'):
     
     # Parse config
     config = parse_yaml_config(config_path)
+
+    # Allow runtime override of GPU selection (useful when running many configs)
+    if 'gpu_id' in globals() and globals()['gpu_id'] is not None:
+        config['gpu_id'] = globals()['gpu_id']
     
     # Build command
     cmd = build_command(config, script_path)
@@ -145,8 +149,20 @@ def main():
         action='store_true',
         help='Stop execution if an experiment fails'
     )
+    parser.add_argument(
+        '--gpu_id', '--gpu',
+        type=int,
+        default=None,
+        help='CUDA GPU id to use for ALL experiments (e.g. 0). Use -1 for CPU. '
+             'If omitted, uses each config (or training script default).'
+    )
     
     args = parser.parse_args()
+
+    # Store CLI override globally so run_experiment can apply it without changing its signature.
+    # (Keeps backward-compatibility for external callers.)
+    global gpu_id
+    gpu_id = args.gpu_id
     
     # Load experiment list
     if not os.path.exists(args.config_file):
