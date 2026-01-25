@@ -199,8 +199,8 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             }
             
             # Add individual losses
-            for i, loss in enumerate(all_class_losses):
-                log_dict[f'Train_Class/batch_loss_{i}'] = loss.item()
+            # for i, loss in enumerate(all_class_losses):
+            #     log_dict[f'Train_Class/batch_loss_{i}'] = loss.item()
             
             # Log aggregator statistics if using robust aggregators
             if hasattr(aggregator, 'get_failure_rate'):

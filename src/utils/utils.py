@@ -289,7 +289,7 @@ def calculate_accuracy_hypervolume(accuracies, ref_point=1.1):
             return None
         
         # Convert accuracies to errors for minimization
-        errors = 1 - accuracies
+        errors = 1 - (accuracies / 100.0)
         
         # Create reference point array with correct dimensions
         # Use the number of columns (n_objectives), not rows
