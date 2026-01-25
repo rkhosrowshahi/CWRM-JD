@@ -605,11 +605,9 @@ def main(args):
     # test_total_loss is already a number (not AverageMeter) from evaluate function
     test_total_loss_value = test_total_loss
 
-    # Create dataframe with all metrics
-    # First, create overall metrics row
+    # Create dataframe with all metrics (single row)
     overall_metrics = {
-        'metric_type': 'overall',
-        'class_id': None,
+        'run_name': args.wandb_name if args.wandb_name else getattr(getattr(wandb, "run", None), "name", None),
         'test_accuracy': best_acc,
         'test_balanced_accuracy': test_balanced_acc,
         'test_f1': test_f1,
@@ -626,8 +624,7 @@ def main(args):
         'epoch': epoch,
     }
     
-    # Create per-class metrics rows
-    class_metrics_list = []
+    # Flatten per-class metrics into columns
     for class_id in range(num_classes):
         # Handle NaN values in accuracies (can occur if class has no samples)
         test_acc_val = test_class_accuracies[class_id]
@@ -641,33 +638,18 @@ def main(args):
             train_acc_val = 0.0
         elif train_acc_val <= 1.0:
             train_acc_val = train_acc_val * 100.0
-        
-        class_metrics_list.append({
-            'metric_type': 'per_class',
-            'class_id': class_id,
-            'test_accuracy': test_acc_val,
-            'test_loss': test_class_losses[class_id] if not np.isnan(test_class_losses[class_id]) else 0.0,
-            'train_accuracy': train_acc_val,
-            'train_loss': train_class_losses[class_id] if not np.isnan(train_class_losses[class_id]) else 0.0,
-            'test_balanced_accuracy': None,
-            'test_f1': None,
-            'test_many_accuracy': None,
-            'test_medium_accuracy': None,
-            'test_few_accuracy': None,
-            'test_total_loss': None,
-            'test_class_avg_losses': None,
-            'train_total_loss': None,
-            'train_class_avg_losses': None,
-            'test_loss_hypervolume': None,
-            'test_accuracy_hypervolume': None,
-            'epoch': epoch,
-        })
-    
-    # Combine overall and per-class metrics
-    all_metrics = [overall_metrics] + class_metrics_list
-    
-    # Create DataFrame
-    final_metrics_df = pd.DataFrame(all_metrics)
+
+        overall_metrics[f'test_accuracy_class_{class_id}'] = test_acc_val
+        overall_metrics[f'train_accuracy_class_{class_id}'] = train_acc_val
+        overall_metrics[f'test_loss_class_{class_id}'] = (
+            test_class_losses[class_id] if not np.isnan(test_class_losses[class_id]) else 0.0
+        )
+        overall_metrics[f'train_loss_class_{class_id}'] = (
+            train_class_losses[class_id] if not np.isnan(train_class_losses[class_id]) else 0.0
+        )
+
+    # Create DataFrame (single row)
+    final_metrics_df = pd.DataFrame([overall_metrics])
     
     # Log dataframe to wandb as a table
     wandb.log({

@@ -113,6 +113,10 @@ def run_experiment(config_path, dry_run=False, script_path='train.py'):
     # Allow runtime override of GPU selection (useful when running many configs)
     if 'gpu_id' in globals() and globals()['gpu_id'] is not None:
         config['gpu_id'] = globals()['gpu_id']
+
+    # Allow runtime override of dataloader workers (useful when running many configs)
+    if 'num_workers' in globals() and globals()['num_workers'] is not None:
+        config['num_workers'] = globals()['num_workers']
     
     # Build command
     cmd = build_command(config, script_path)
@@ -171,6 +175,13 @@ def main():
         help='CUDA GPU id to use for ALL experiments (e.g. 0). Use -1 for CPU. '
              'If omitted, uses each config (or training script default).'
     )
+    parser.add_argument(
+        '--num_workers', '--workers',
+        type=int,
+        default=None,
+        help='Dataloader workers to use for ALL experiments (e.g. 4). '
+             'If omitted, uses each config (or training script default).'
+    )
     
     args = parser.parse_args()
 
@@ -178,6 +189,8 @@ def main():
     # (Keeps backward-compatibility for external callers.)
     global gpu_id
     gpu_id = args.gpu_id
+    global num_workers
+    num_workers = args.num_workers
     
     # Load experiment list
     if not os.path.exists(args.config_file):
