@@ -18,7 +18,7 @@ import torch.nn as nn
 import wandb
 import logging
 from torch.utils.data import DataLoader
-from torchjd import backward
+from torchjd.autojac import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, IMTLG, MGDA, DualProj
 from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
 from src.objectives.bcl import BalSCL
