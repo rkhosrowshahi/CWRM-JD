@@ -5,7 +5,6 @@ import torch
 from torch.utils.data import Dataset
 import torchvision.transforms as transforms
 import torchvision
-import kagglehub
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from PIL import Image
@@ -308,6 +307,9 @@ class Snake135Dataset(BaseSnakeDataset):
     def _load_kaggle_data(self):
         """Load and process the snake dataset from Kaggle."""
         try:
+            # Import kagglehub only when needed
+            import kagglehub
+            
             # Create data directory in project folder
             dataset_path = os.path.join(self.data_dir, 'snake')
             os.makedirs(dataset_path, exist_ok=True)

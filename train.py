@@ -12,13 +12,14 @@ import random
 import time
 import gc
 import numpy as np
+import pandas as pd
 import torch
 import torch.nn as nn
 import wandb
 import logging
 from torch.utils.data import DataLoader
 from torchjd import backward
-from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
+from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, IMTLG, MGDA, DualProj
 from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
 from src.objectives.bcl import BalSCL
 from src.progressive import ProgressiveClassAddition
@@ -360,17 +361,10 @@ def main(args):
                 fallback_to_mean=True,
                 verbose=True
             )
-        elif args.agg == 'nashmtl':
-            aggregator = NashMTL(n_tasks=num_classes, 
-                                 max_norm=1.0, 
-                                 update_weights_every=100, 
-                                 optim_niter=100)
         elif args.agg == 'imtlg':
             aggregator = IMTLG()
         elif args.agg == 'mgda':
             aggregator = MGDA()
-        elif args.agg == 'cagrad':
-            aggregator = CAGrad(c=0.5)
         elif args.agg == 'dualproj':
             aggregator = DualProj()
         elif args.agg == 'nupgrad':
@@ -384,8 +378,10 @@ def main(args):
     # Setup wandb - handle resuming
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     wandb_kwargs = {
-        "project": "mo-ltl-with-cwrm",
-        "name": f"{args.dataset}_{args.arch}_{args.agg}_{timestamp}",
+        "entity": args.wandb_entity,
+        "project": args.wandb_project,
+        "name": args.wandb_name,
+        "group": args.wandb_group,
         "config": {
             "timestamp": timestamp,
             "dataset": args.dataset,
@@ -476,36 +472,36 @@ def main(args):
                 print(f"Epoch {epoch}: Progressive change -> current classes: {progressive.current_classes}, current groups: {progressive.current_groups}")
                 progressive.should_update = False
         # Train
-        results = train_epoch(model, train_loader, criterion, bcl_criterion, 
+        train_results = train_epoch(model, train_loader, criterion, bcl_criterion, 
                             optimizer, current_aggregator, progressive, epoch, 
                             num_classes, device, args)
-        train_class_losses = results['class_losses']
-        train_total_loss = results['total_loss']
-        train_acc = results['total_accuracy']
-        train_per_class_accuracies = results['class_accuracies']
-        bcl_loss = results['bcl_loss']
+        train_class_losses = train_results['class_losses']
+        train_total_loss = train_results['total_loss']
+        train_acc = train_results['total_accuracy']
+        train_per_class_accuracies = train_results['class_accuracies']
+        bcl_loss = train_results['bcl_loss']
         
         # Evaluate
-        results = evaluate(
+        test_results = evaluate(
             model, test_loader, eval_criterion, device, num_classes, 
             many_classes, medium_classes, few_classes
         )
-        test_class_losses = results['class_losses']
-        test_total_loss = results['total_loss']
-        test_acc = results['total_accuracy']
-        many_acc = results['many_accuracy']
-        medium_acc = results['medium_accuracy']
-        few_acc = results['few_accuracy']
-        test_balanced_acc = results['balanced_accuracy']
-        test_f1 = results['f1']
-        test_class_accuracies = results['class_accuracies']
+        test_class_losses = test_results['class_losses']
+        test_total_loss = test_results['total_loss']
+        test_acc = test_results['total_accuracy']
+        test_many_acc = test_results['many_accuracy']
+        test_medium_acc = test_results['medium_accuracy']
+        test_few_acc = test_results['few_accuracy']
+        test_balanced_acc = test_results['balanced_accuracy']
+        test_f1 = test_results['f1']
+        test_class_accuracies = test_results['class_accuracies']
         # Log results
         logger.info(f'Train Loss: {train_total_loss:.4f}, Train Acc: {train_acc:.2f}%')
         logger.info(f'Test Loss: {test_total_loss:.4f}, Test Acc: {test_acc:.2f}%, Test Balanced Acc: {test_balanced_acc:.2f}%, Test F1: {test_f1:.2f}%')
         
         # Log group-wise accuracies if available
-        if many_acc is not None and medium_acc is not None and few_acc is not None:
-            logger.info(f'Group Accuracies - Many (>100): {many_acc:.2f}%, Medium (20-100): {medium_acc:.2f}%, Few (<20): {few_acc:.2f}%')
+        if test_many_acc is not None and test_medium_acc is not None and test_few_acc is not None:
+            logger.info(f'Group Accuracies - Many (>100): {test_many_acc:.2f}%, Medium (20-100): {test_medium_acc:.2f}%, Few (<20): {test_few_acc:.2f}%')
         
         # Calculate hypervolume metrics for multi-objective losses
         if epoch % 20 == 0 or epoch == 1:
@@ -526,9 +522,9 @@ def main(args):
             'Test/total_loss': test_total_loss,
             'Test/class_avg_losses': test_class_losses.mean().item(),
             'Test/accuracy': test_acc,
-            'Test/many_accuracy': many_acc,
-            'Test/medium_accuracy': medium_acc,
-            'Test/few_accuracy': few_acc,
+            'Test/many_accuracy': test_many_acc,
+            'Test/medium_accuracy': test_medium_acc,
+            'Test/few_accuracy': test_few_acc,
             'Test/balanced_accuracy': test_balanced_acc,
             'Test/f1': test_f1,
             'Test/loss_hypervolume': test_loss_hypervolume,
@@ -536,17 +532,17 @@ def main(args):
             'lr': scheduler.get_last_lr()[0],
         }
         
-        # Log per-class losses and accuracies
-        for i, l in enumerate(train_class_losses):
-            log_dict[f'Train_Class/class_loss_{i}'] = l
-        for i, l in enumerate(test_class_losses):
-            log_dict[f'Test_Class/class_loss_{i}'] = l
+        # # Log per-class losses and accuracies
+        # for i, l in enumerate(train_class_losses):
+        #     log_dict[f'Train_Class/class_loss_{i}'] = l
+        # for i, l in enumerate(test_class_losses):
+        #     log_dict[f'Test_Class/class_loss_{i}'] = l
         
-        # Log per-class accuracies
-        for i, acc in enumerate(train_per_class_accuracies):
-            log_dict[f'Train_Class/class_accuracy_{i}'] = acc
-        for i, acc in enumerate(test_class_accuracies):
-            log_dict[f'Test_Class/class_accuracy_{i}'] = acc
+        # # Log per-class accuracies
+        # for i, acc in enumerate(train_per_class_accuracies):
+        #     log_dict[f'Train_Class/class_accuracy_{i}'] = acc
+        # for i, acc in enumerate(test_class_accuracies):
+        #     log_dict[f'Test_Class/class_accuracy_{i}'] = acc
         
         # Log aggregator performance metrics at end of epoch
         if hasattr(aggregator, 'get_failure_rate'):
@@ -557,9 +553,9 @@ def main(args):
         wandb.log(log_dict)
         
         # Save checkpoint
-        is_best = test_acc > best_acc
+        is_best = test_results['total_accuracy'] > best_acc
         if is_best:
-            best_acc = test_acc
+            best_acc = test_results['total_accuracy']
         
         checkpoint = {
             'epoch': epoch,
@@ -595,34 +591,119 @@ def main(args):
     logger.info(f'\nTraining completed in {total_time/3600:.2f} hours')
     logger.info(f'Best test accuracy: {best_acc:.2f}%')
 
+    # Calculate hypervolume metrics (they may not be calculated if last epoch wasn't a multiple of 20)
+    try:
+        test_loss_hypervolume
+    except NameError:
+        test_loss_hypervolume = None
+    
+    try:
+        test_accuracy_hypervolume
+    except NameError:
+        test_accuracy_hypervolume = None
+    
+    # Calculate if not already set
+    if test_loss_hypervolume is None:
+        try:
+            test_loss_hypervolume = calculate_loss_hypervolume(test_class_losses)
+        except:
+            test_loss_hypervolume = None
+    
+    if test_accuracy_hypervolume is None:
+        try:
+            test_accuracy_hypervolume = calculate_accuracy_hypervolume(test_class_accuracies)
+        except:
+            test_accuracy_hypervolume = None
+
+    # test_total_loss is already a number (not AverageMeter) from evaluate function
+    test_total_loss_value = test_total_loss
+
+    # Create dataframe with all metrics
+    # First, create overall metrics row
+    overall_metrics = {
+        'metric_type': 'overall',
+        'class_id': None,
+        'test_accuracy': best_acc,
+        'test_balanced_accuracy': test_balanced_acc,
+        'test_f1': test_f1,
+        'test_many_accuracy': test_many_acc,
+        'test_medium_accuracy': test_medium_acc,
+        'test_few_accuracy': test_few_acc,
+        'test_total_loss': test_total_loss_value,
+        'test_class_avg_losses': np.mean(test_class_losses),
+        'train_accuracy': train_acc,
+        'train_total_loss': train_total_loss,
+        'train_class_avg_losses': np.mean(train_class_losses),
+        'test_loss_hypervolume': test_loss_hypervolume,
+        'test_accuracy_hypervolume': test_accuracy_hypervolume,
+        'epoch': epoch,
+    }
+    
+    # Create per-class metrics rows
+    class_metrics_list = []
+    for class_id in range(num_classes):
+        # Handle NaN values in accuracies (can occur if class has no samples)
+        test_acc_val = test_class_accuracies[class_id]
+        if np.isnan(test_acc_val):
+            test_acc_val = 0.0
+        elif test_acc_val <= 1.0:
+            test_acc_val = test_acc_val * 100.0
+        
+        train_acc_val = train_per_class_accuracies[class_id]
+        if np.isnan(train_acc_val):
+            train_acc_val = 0.0
+        elif train_acc_val <= 1.0:
+            train_acc_val = train_acc_val * 100.0
+        
+        class_metrics_list.append({
+            'metric_type': 'per_class',
+            'class_id': class_id,
+            'test_accuracy': test_acc_val,
+            'test_loss': test_class_losses[class_id] if not np.isnan(test_class_losses[class_id]) else 0.0,
+            'train_accuracy': train_acc_val,
+            'train_loss': train_class_losses[class_id] if not np.isnan(train_class_losses[class_id]) else 0.0,
+            'test_balanced_accuracy': None,
+            'test_f1': None,
+            'test_many_accuracy': None,
+            'test_medium_accuracy': None,
+            'test_few_accuracy': None,
+            'test_total_loss': None,
+            'test_class_avg_losses': None,
+            'train_total_loss': None,
+            'train_class_avg_losses': None,
+            'test_loss_hypervolume': None,
+            'test_accuracy_hypervolume': None,
+            'epoch': epoch,
+        })
+    
+    # Combine overall and per-class metrics
+    all_metrics = [overall_metrics] + class_metrics_list
+    
+    # Create DataFrame
+    final_metrics_df = pd.DataFrame(all_metrics)
+    
+    # Log dataframe to wandb as a table
+    wandb.log({
+        'Final/final_metrics_table': wandb.Table(dataframe=final_metrics_df)
+    })
+    
+    # Also log summary metrics for easy tracking
     final_log = {
         'Epoch': epoch,
         'Final/test_accuracy': best_acc,
         'Final/test_balanced_accuracy': test_balanced_acc,
         'Final/test_f1': test_f1,
-        'Final/test_many_accuracy': many_acc,
-        'Final/test_medium_accuracy': medium_acc,
-        'Final/test_few_accuracy': few_acc,
-        'Final/test_loss': test_total_loss,
+        'Final/test_many_accuracy': test_many_acc,
+        'Final/test_medium_accuracy': test_medium_acc,
+        'Final/test_few_accuracy': test_few_acc,
+        'Final/test_total_loss': test_total_loss_value,
         'Final/test_class_avg_losses': np.mean(test_class_losses),
         'Final/train_accuracy': train_acc,
-        'Final/train_loss': train_total_loss,
+        'Final/train_total_loss': train_total_loss,
         'Final/train_class_avg_losses': np.mean(train_class_losses),
         'Final/test_loss_hypervolume': test_loss_hypervolume,
         'Final/test_accuracy_hypervolume': test_accuracy_hypervolume,
-        'Final/many_accuracy': many_acc,
-        'Final/medium_accuracy': medium_acc,
-        'Final/few_accuracy': few_acc,
     }
-
-    # Log per-class losses and accuracies
-    for i, l in enumerate(test_class_losses):
-        final_log[f'Final_Class/test_loss_{i}'] = l
-        
-    # Log per-class accuracies
-    for i, acc in enumerate(test_class_accuracies):
-        final_log[f'Final_Class/test_accuracy_{i}'] = acc
-
     wandb.log(final_log)
     
     wandb.finish()
@@ -662,14 +743,14 @@ if __name__ == '__main__':
     parser.add_argument('--prog_milestones', type=str, default=None,
                         help='Epoch milestones for progressive class addition (comma-separated)')
     
-    parser.add_argument('--prog_groups', type=int, default=4,
+    parser.add_argument('--prog_groups', type=int, default=0,
                         help='Number of class groups for progressive learning')
     
-    parser.add_argument('--prog_classes', type=int, default=3,
+    parser.add_argument('--prog_classes', type=int, default=0,
                         help='Number of classes to add at each progressive milestone')
     
     # ===== Model Architecture =====
-    parser.add_argument('--arch', type=str, default='resnet18',
+    parser.add_argument('--arch', type=str, default='resnet32',
                         choices=['resnet18', 'resnet32', 'resnet32_bcl', 'resnet34', 'resnet50', 
                                 'resnet101', 'resnet152', 'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'],
                         help='Model architecture to use')
@@ -687,7 +768,7 @@ if __name__ == '__main__':
                         help='Normalization strategy for frequency-based criteria')
     
     # ===== Multi-Objective Optimization =====
-    parser.add_argument('--agg', type=str, default=None,
+    parser.add_argument('--agg', type=str, default='none',
                         choices=['none', 'mean', 'upgrad', 'pcgrad', 'pcgrad_robust', 'amtl', 'amtl_robust', 
                                 'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'],
                         help='Multi-objective gradient aggregation method')
@@ -734,6 +815,18 @@ if __name__ == '__main__':
     
     parser.add_argument('--wandb_run_id', type=str, default='',
                         help='WandB run ID to resume logging (optional)')
+
+    parser.add_argument('--wandb_entity', type=str, default='rasa_research',
+                        help='WandB entity name')
+
+    parser.add_argument('--wandb_project', type=str, default='mo-ltl-with-cwrm',
+                        help='WandB project name')
+
+    parser.add_argument('--wandb_name', type=str, default='',
+                        help='WandB run name')
+
+    parser.add_argument('--wandb_group', type=str, default='',
+                        help='WandB group name')
     
     # ===== Reproducibility =====
     parser.add_argument('--seed', type=int, default=None,
