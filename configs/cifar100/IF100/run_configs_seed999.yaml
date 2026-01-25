@@ -1,0 +1,16 @@
+# Configuration file for running experiments
+# This file lists config paths to run sequentially
+
+experiments:
+  - name: "CIFAR100_IF100_seed999_baseline"
+    config_path: "configs/cifar100/IF100/none/seed999/config.yaml"
+  
+  - name: "CIFAR100_IF100_seed999_mean"
+    config_path: "configs/cifar100/IF100/mean/seed999/config.yaml"
+  
+  - name: "CIFAR100_IF100_seed999_upgrad"
+    config_path: "configs/cifar100/IF100/upgrad/seed999/config.yaml"
+  
+  - name: "CIFAR100_IF100_seed999_amtl"
+    config_path: "configs/cifar100/IF100/amtl/seed999/config.yaml"
+
