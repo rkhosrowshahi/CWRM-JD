@@ -134,7 +134,7 @@ def get_optimizer(optimizer_type: str, model: nn.Module, lr: float, momentum: fl
         raise ValueError(f'Unsupported optimizer: {optimizer_type}')
     return optimizer
 
-def create_model(type: str, num_classes: int, input_size: int):
+def create_model(type: str, num_classes: int, input_size: int, pretrained: bool = False):
     """
     Create ResNet model for classification.
     
@@ -147,6 +147,8 @@ def create_model(type: str, num_classes: int, input_size: int):
         Configured PyTorch model
     """
     init_weights = None
+    if pretrained:
+        init_weights = "DEFAULT"
     # Initialize model with appropriate weights
     if type == 'resnet18':
         model = torchvision.models.resnet18(weights=init_weights)
