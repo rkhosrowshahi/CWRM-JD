@@ -1,14 +1,23 @@
 # Configuration file for running experiments
 # This file lists config paths to run sequentially
-# Aggregator: amtl_median
+# Aggregators: amtl_median, amtl_rmse
 
 experiments:
   - name: "CIFAR10_IF1_seed1_amtl_median"
     config_path: "configs/cifar10/IF1/amtl_median/seed1/config.yaml"
 
+  - name: "CIFAR10_IF1_seed1_amtl_rmse"
+    config_path: "configs/cifar10/IF1/amtl_rmse/seed1/config.yaml"
+
   - name: "CIFAR10_IF1_seed123_amtl_median"
     config_path: "configs/cifar10/IF1/amtl_median/seed123/config.yaml"
 
+  - name: "CIFAR10_IF1_seed123_amtl_rmse"
+    config_path: "configs/cifar10/IF1/amtl_rmse/seed123/config.yaml"
+
   - name: "CIFAR10_IF1_seed999_amtl_median"
     config_path: "configs/cifar10/IF1/amtl_median/seed999/config.yaml"
+
+  - name: "CIFAR10_IF1_seed999_amtl_rmse"
+    config_path: "configs/cifar10/IF1/amtl_rmse/seed999/config.yaml"
 
