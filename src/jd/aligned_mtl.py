@@ -30,12 +30,10 @@ from typing import Literal
 import torch
 from torch import Tensor
 
-from torchjd._linalg import PSDMatrix
-
 from torchjd.aggregation._aggregator_bases import GramianWeightedAggregator
 from torchjd.aggregation._mean import MeanWeighting
 from torchjd.aggregation._utils.pref_vector import pref_vector_to_str_suffix, pref_vector_to_weighting
-from torchjd.aggregation._weighting_bases import Weighting
+from torchjd.aggregation._weighting_bases import PSDMatrix, Weighting
 
 
 class AlignedMTL(GramianWeightedAggregator):
@@ -96,7 +94,7 @@ class AlignedMTLWeighting(Weighting[PSDMatrix]):
         self._scale_mode = scale_mode
         self.weighting = pref_vector_to_weighting(pref_vector, default=MeanWeighting())
 
-    def forward(self, gramian: PSDMatrix) -> Tensor:
+    def forward(self, gramian: Tensor) -> Tensor:
         w = self.weighting(gramian)
         B = self._compute_balance_transformation(gramian, self._scale_mode)
         alpha = B @ w

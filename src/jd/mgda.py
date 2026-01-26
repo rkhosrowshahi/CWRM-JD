@@ -1,12 +1,10 @@
-from typing import Literal, cast
+from typing import Literal
 
 import torch
 from torch import Tensor
 
-from torchjd._linalg import PSDMatrix
-
 from torchjd.aggregation._aggregator_bases import GramianWeightedAggregator
-from torchjd.aggregation._weighting_bases import Weighting
+from torchjd.aggregation._weighting_bases import PSDMatrix, Weighting
 
 _NormType = Literal["none", "l2", "loss", "loss+"]
 
@@ -176,7 +174,7 @@ class MGDAWeighting(Weighting[PSDMatrix]):
             )
         self._losses = losses.detach()
 
-    def forward(self, gramian: PSDMatrix) -> Tensor:
+    def forward(self, gramian: Tensor) -> Tensor:
         """
         This is the Frank-Wolfe solver in Algorithm 2 of `Multi-Task Learning as Multi-Objective
         Optimization
@@ -213,7 +211,7 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         return alpha
 
     @staticmethod
-    def _normalize_gramian_l2(gramian: PSDMatrix) -> PSDMatrix:
+    def _normalize_gramian_l2(gramian: Tensor) -> Tensor:
         """
         Normalize the Gramian as if each gradient was normalized by its L2 norm.
 
@@ -223,9 +221,9 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         """
         grad_norms = torch.sqrt(torch.diag(gramian).clamp(min=1e-20))
         norm_matrix = grad_norms.unsqueeze(1) * grad_norms.unsqueeze(0)
-        return cast(PSDMatrix, gramian / norm_matrix)
+        return gramian / norm_matrix
 
-    def _normalize_gramian_loss(self, gramian: PSDMatrix) -> PSDMatrix:
+    def _normalize_gramian_loss(self, gramian: Tensor) -> Tensor:
         """
         Normalize the Gramian as if each gradient was normalized by its loss value.
 
@@ -247,9 +245,9 @@ class MGDAWeighting(Weighting[PSDMatrix]):
 
         losses = self._losses.to(device=gramian.device, dtype=gramian.dtype).clamp(min=1e-20)
         norm_matrix = losses.unsqueeze(1) * losses.unsqueeze(0)
-        return cast(PSDMatrix, gramian / norm_matrix)
+        return gramian / norm_matrix
 
-    def _normalize_gramian_loss_plus(self, gramian: PSDMatrix) -> PSDMatrix:
+    def _normalize_gramian_loss_plus(self, gramian: Tensor) -> Tensor:
         """
         Normalize the Gramian as if each gradient was normalized by (loss × L2 norm).
 
@@ -273,4 +271,4 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         grad_norms = torch.sqrt(torch.diag(gramian).clamp(min=1e-20))
         combined_norms = losses * grad_norms
         norm_matrix = combined_norms.unsqueeze(1) * combined_norms.unsqueeze(0)
-        return cast(PSDMatrix, gramian / norm_matrix)
+        return gramian / norm_matrix

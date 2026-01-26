@@ -3,13 +3,12 @@ from typing import Literal
 import torch
 from torch import Tensor
 
-from torchjd._linalg import PSDMatrix
 from torchjd.aggregation._aggregator_bases import GramianWeightedAggregator
 from torchjd.aggregation._mean import MeanWeighting
 from torchjd.aggregation._utils.dual_cone import project_weights
 from torchjd.aggregation._utils.non_differentiable import raise_non_differentiable_error
 from torchjd.aggregation._utils.pref_vector import pref_vector_to_str_suffix, pref_vector_to_weighting
-from torchjd.aggregation._weighting_bases import Weighting
+from torchjd.aggregation._weighting_bases import PSDMatrix, Weighting
 
 
 def normalize(gramian: Tensor, eps: float) -> Tensor:
