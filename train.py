@@ -19,12 +19,12 @@ import wandb
 import logging
 from torch.utils.data import DataLoader
 from torchjd.autojac import backward
-from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, IMTLG, MGDA, DualProj
+from torchjd.aggregation import UPGrad, PCGrad, Mean, IMTLG, DualProj
 from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
 from src.objectives.bcl import BalSCL
 from src.progressive import ProgressiveClassAddition
 from src.dataset.dataloader import get_dataset
-from src.jd import NUPGrad, PNUPGrad
+from src.jd import NUPGrad, PNUPGrad, AlignedMTL
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
@@ -347,6 +347,8 @@ def main(args):
             aggregator = PCGrad()
         elif args.agg == 'amtl':
             aggregator = AlignedMTL()
+        elif args.agg == 'amtl_median':
+            aggregator = AlignedMTL(scale_mode='median')
         elif args.agg == 'imtlg':
             aggregator = IMTLG()
         elif args.agg == 'mgda':
