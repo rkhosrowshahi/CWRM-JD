@@ -757,10 +757,9 @@ if __name__ == '__main__':
     
     # ===== Multi-Objective Optimization =====
     parser.add_argument('--agg', type=str, default='none',
-                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'pcgrad_robust', 'amtl', 'amtl_robust', 
-                                'amtl_adaptive', 'aligned_mtl', 'aligned_mtl_median', 'aligned_mtl_rmse',
-                                'nashmtl', 'imtlg', 'mgda', 'mgda_l2', 'mgda_loss', 'mgda_loss_plus',
-                                'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'],
+                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'amtl_median', 'amtl_rmse',
+                                'imtlg', 'mgda', 'mgda_l2', 'mgda_loss', 'mgda_loss_plus',
+                                'dualproj', 'nupgrad', 'pnupgrad'],
                         help='Multi-objective gradient aggregation method')
     
     parser.add_argument('--mgda_epsilon', type=float, default=1e-5,
