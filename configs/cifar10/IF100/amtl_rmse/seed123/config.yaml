@@ -1,0 +1,37 @@
+# Training Configuration
+# Dataset: CIFAR10, IF: IF100, Aggregator: amtl_rmse, Seed: seed123
+
+data_dir: ./data
+arch: resnet32
+pretrained: false
+criterion: cwrm
+norm_strategy: none
+optimizer: sgd
+lr: 0.1
+wd: 0.0005
+momentum: 0.9
+scheduler: warmup_multistep
+milestones: 160,180
+batch_size: 256
+epochs: 200
+num_workers: 4
+save_dir: ./checkpoints
+resume: 
+wandb_run_id: 
+wandb_entity: rasa_research
+wandb_project: mo-ltl-with-cwrm
+bcl_temp: 0.1
+bcl_in_moo: false
+progressive: false
+prog_milestones: null
+prog_groups: 0
+prog_classes: 0
+dataset: cifar10-lt
+imb_factor: 100
+seed: 123
+agg: amtl_rmse
+autoaug: true
+cutout: true
+sampler: cben
+wandb_name: CIFAR10_IF100_amtl_rmse_seed123
+wandb_group: CIFAR10_IF100_amtl_rmse

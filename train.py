@@ -20,11 +20,11 @@ import logging
 from torch.utils.data import DataLoader
 from torchjd.autojac import backward
 from torchjd.aggregation import UPGrad, PCGrad, Mean, IMTLG, DualProj
-from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
+from sklearn.metrics import f1_score
 from src.objectives.bcl import BalSCL
 from src.progressive import ProgressiveClassAddition
 from src.dataset.dataloader import get_dataset
-from src.jd import NUPGrad, PNUPGrad, AlignedMTL
+from src.jd import NUPGrad, PNUPGrad, AlignedMTL, MGDA
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
@@ -126,10 +126,16 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
 
                 if args.bcl_in_moo:
                     losses = torch.cat([losses, bcl_loss.unsqueeze(0)], dim=0)
+                    # Set losses for MGDA aggregators that need it
+                    if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
+                        aggregator.set_losses(losses.detach())
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 else:
                     # Compute BCL gradients
                     bcl_grads = torch.autograd.grad(bcl_loss, model.parameters(), create_graph=True, retain_graph=True, allow_unused=True)
+                    # Set losses for MGDA aggregators that need it
+                    if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
+                        aggregator.set_losses(losses.detach())
                     # Apply multi-objective optimization for other losses
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                     # Add BCL gradients to existing gradients
@@ -152,7 +158,10 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                 losses = present_class_losses
                 if aggregator is None:      
                     total_loss.backward() # torch default backward is faster than torchjd backward here only but no difference in results
-                else:   
+                else:
+                    # Set losses for MGDA aggregators that need it
+                    if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
+                        aggregator.set_losses(losses.detach())
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 
         optimizer.step()
@@ -349,10 +358,18 @@ def main(args):
             aggregator = AlignedMTL()
         elif args.agg == 'amtl_median':
             aggregator = AlignedMTL(scale_mode='median')
+        elif args.agg == 'amtl_rmse':
+            aggregator = AlignedMTL(scale_mode='rmse')
         elif args.agg == 'imtlg':
             aggregator = IMTLG()
         elif args.agg == 'mgda':
-            aggregator = MGDA()
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters)
+        elif args.agg == 'mgda_l2':
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='l2')
+        elif args.agg == 'mgda_loss':
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss')
+        elif args.agg == 'mgda_loss_plus':
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss+')
         elif args.agg == 'dualproj':
             aggregator = DualProj()
         elif args.agg == 'nupgrad':
@@ -741,8 +758,16 @@ if __name__ == '__main__':
     # ===== Multi-Objective Optimization =====
     parser.add_argument('--agg', type=str, default='none',
                         choices=['none', 'mean', 'upgrad', 'pcgrad', 'pcgrad_robust', 'amtl', 'amtl_robust', 
-                                'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'],
+                                'amtl_adaptive', 'aligned_mtl', 'aligned_mtl_median', 'aligned_mtl_rmse',
+                                'nashmtl', 'imtlg', 'mgda', 'mgda_l2', 'mgda_loss', 'mgda_loss_plus',
+                                'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'],
                         help='Multi-objective gradient aggregation method')
+    
+    parser.add_argument('--mgda_epsilon', type=float, default=1e-5,
+                        help='Epsilon value for MGDA aggregator (convergence threshold)')
+    
+    parser.add_argument('--mgda_max_iters', type=int, default=250,
+                        help='Maximum iterations for MGDA aggregator')
     
     # ===== Optimization Parameters =====
     parser.add_argument('--optimizer', type=str, default='sgd',
