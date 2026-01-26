@@ -9,12 +9,6 @@ experiments:
   - name: "CIFAR10_IF200_seed123_amtl_rmse"
     config_path: "configs/cifar10/IF200/amtl_rmse/seed123/config.yaml"
 
-  - name: "CIFAR10_IF200_seed1234_amtl_rmse"
-    config_path: "configs/cifar10/IF200/amtl_rmse/seed1234/config.yaml"
-
-  - name: "CIFAR10_IF200_seed12345_amtl_rmse"
-    config_path: "configs/cifar10/IF200/amtl_rmse/seed12345/config.yaml"
-
   - name: "CIFAR10_IF200_seed999_amtl_rmse"
     config_path: "configs/cifar10/IF200/amtl_rmse/seed999/config.yaml"
 

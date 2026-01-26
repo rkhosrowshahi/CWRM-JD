@@ -9,12 +9,6 @@ experiments:
   - name: "CIFAR100_IF100_seed123_amtl_median"
     config_path: "configs/cifar100/IF100/amtl_median/seed123/config.yaml"
 
-  - name: "CIFAR100_IF100_seed1234_amtl_median"
-    config_path: "configs/cifar100/IF100/amtl_median/seed1234/config.yaml"
-
-  - name: "CIFAR100_IF100_seed12345_amtl_median"
-    config_path: "configs/cifar100/IF100/amtl_median/seed12345/config.yaml"
-
   - name: "CIFAR100_IF100_seed999_amtl_median"
     config_path: "configs/cifar100/IF100/amtl_median/seed999/config.yaml"
 
