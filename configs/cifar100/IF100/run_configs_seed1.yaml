@@ -13,3 +13,15 @@ experiments:
   
   - name: "CIFAR100_IF100_seed1_amtl"
     config_path: "configs/cifar100/IF100/amtl/seed1/config.yaml"
+  
+  - name: "CIFAR100_IF100_seed1_mgda"
+    config_path: "configs/cifar100/IF100/mgda/seed1/config.yaml"
+  
+  - name: "CIFAR100_IF100_seed1_mgda_ln"
+    config_path: "configs/cifar100/IF100/mgda_ln/seed1/config.yaml"
+  
+  - name: "CIFAR100_IF100_seed1_mgda_gn"
+    config_path: "configs/cifar100/IF100/mgda_gn/seed1/config.yaml"
+  
+  - name: "CIFAR100_IF100_seed1_mgda_lgn"
+    config_path: "configs/cifar100/IF100/mgda_lgn/seed1/config.yaml"

@@ -364,11 +364,11 @@ def main(args):
             aggregator = IMTLG()
         elif args.agg == 'mgda':
             aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters)
-        elif args.agg == 'mgda_l2':
+        elif args.agg == 'mgda_ln':
             aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='l2')
-        elif args.agg == 'mgda_loss':
+        elif args.agg == 'mgda_gn':
             aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss')
-        elif args.agg == 'mgda_loss_plus':
+        elif args.agg == 'mgda_lgn':
             aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss+')
         elif args.agg == 'dualproj':
             aggregator = DualProj()
