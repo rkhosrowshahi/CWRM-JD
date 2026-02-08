@@ -50,15 +50,14 @@ def log_memory_usage(logger, stage=""):
 
 
 def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, progressive, epoch, num_classes, device, args):
-    """Train for one epoch."""
-
+    """Train for one epoch. Step is incremented only here (per batch) and exposed as wandb.run.step."""
     running_class_losses = np.zeros(num_classes)
     running_total_loss = 0.0
     model.train()
     running_accuracy = 0.0
     total_samples = 0
     num_batches = len(train_loader)
-    
+
     # Track per-class correct predictions and totals for per-class accuracy calculation
     class_correct = torch.zeros(num_classes, device=device)
     class_total = torch.zeros(num_classes, device=device)
@@ -165,7 +164,6 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 
         optimizer.step()
-        
         # Clean up after optimizer step
         cleanup_gpu_memory()
         
@@ -197,14 +195,14 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             
             print(f'Epoch: {epoch}, Batch: {batch_idx}, Loss: {current_loss:.4f}, Acc: {current_acc:.2f}%, F1: {current_f1:.2f}%')
             
-            # Log to wandb every 100 batches - calculate proper global step accounting for resumed training
-            global_step = (epoch - 1) * num_batches + batch_idx
+            # Log to wandb every 100 batches (step is only incremented in this loop)
+            current_step = wandb.run.step + 1
             log_dict = {
                 'Train/batch_total_loss': current_loss,
                 'Train/batch_class_avg_losses': all_class_losses.mean().item(),
                 'Train/batch_accuracy': current_acc,
                 'Train/batch_f1': current_f1,
-                'global_step': global_step
+                'global_step': current_step
             }
             
             # Add individual losses
@@ -214,8 +212,17 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
             # Log aggregator statistics if using robust aggregators
             if hasattr(aggregator, 'get_failure_rate'):
                 log_dict['Train/aggregator_failure_rate'] = aggregator.get_failure_rate()
+
+            # if hasattr(aggregator, 'weighting'):
+            if isinstance(aggregator, MGDA):
+                w = aggregator.mgda_weighting
+                if w.convergence_count is not None:
+                    log_dict['Train/mgda_convergence_count'] = w.convergence_count
+                if w.gamma is not None:
+                    g = w.gamma
+                    log_dict['Train/mgda_gamma'] = g.item() if hasattr(g, 'item') else float(g)
             
-            wandb.log(log_dict)
+            wandb.log(log_dict, step=current_step)
     
     # Average losses over epoch
     running_class_losses /= num_batches
@@ -556,7 +563,7 @@ def main(args):
             log_dict['Train/epoch_aggregator_failure_rate'] = failure_rate
             logger.info(f'Aggregator failure rate this epoch: {failure_rate:.4f}')
         
-        wandb.log(log_dict)
+        wandb.log(log_dict, step=getattr(wandb.run, 'step', 0))
         
         # Save checkpoint
         is_best = test_results['total_accuracy'] > best_acc
@@ -673,7 +680,7 @@ def main(args):
     # Log dataframe to wandb as a table
     wandb.log({
         'Final/final_metrics_table': wandb.Table(dataframe=final_metrics_df)
-    })
+    }, step=getattr(wandb.run, 'step', 0))
     
     # Also log summary metrics for easy tracking
     final_log = {
@@ -692,7 +699,7 @@ def main(args):
         'Final/test_loss_hypervolume': test_loss_hypervolume,
         'Final/test_accuracy_hypervolume': test_accuracy_hypervolume,
     }
-    wandb.log(final_log)
+    wandb.log(final_log, step=getattr(wandb.run, 'step', 0))
     
     wandb.finish()
 

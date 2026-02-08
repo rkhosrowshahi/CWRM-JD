@@ -98,6 +98,11 @@ class MGDA(GramianWeightedAggregator):
         self._epsilon = epsilon
         self._max_iters = max_iters
 
+    @property
+    def mgda_weighting(self) -> "MGDAWeighting":
+        """The underlying MGDAWeighting instance (e.g. for logging convergence_count, gamma)."""
+        return self._mgda_weighting
+
     def set_losses(self, losses: Tensor) -> None:
         """
         Set the loss values to use for normalization.
@@ -159,6 +164,9 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         self.max_iters = max_iters
         self._losses: Tensor | None = None
 
+        self.convergence_count = None
+        self.gamma = None
+
     def set_losses(self, losses: Tensor) -> None:
         """
         Set the loss values to use for normalization.
@@ -207,7 +215,13 @@ class MGDAWeighting(Weighting[PSDMatrix]):
                 gamma = (b - a) / (b + c - 2 * a)  # type: ignore[assignment]
             alpha = (1 - gamma) * alpha + gamma * e_t
             if gamma < self.epsilon:
+                # print(f'MGDA converged in {i}/{self.max_iters} iterations, gamma = {gamma:.3e} < epsilon = {self.epsilon:.3e}')
                 break
+        # if i == self.max_iters - 1:
+        #     print(f'MGDA did not converge in {self.max_iters} iterations, gamma = {gamma:.3e} >= epsilon = {self.epsilon:.3e}')
+        self.convergence_count = i + 1
+        self.gamma = gamma
+
         return alpha
 
     @staticmethod
