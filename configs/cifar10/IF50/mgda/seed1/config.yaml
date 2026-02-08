@@ -30,6 +30,8 @@ dataset: cifar10-lt
 imb_factor: 50
 seed: 1
 agg: mgda
+mgda_epsilon: 1.0e-5
+mgda_max_iters: 250
 autoaug: true
 cutout: true
 sampler: cben
