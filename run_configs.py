@@ -182,6 +182,13 @@ def main():
         help='Dataloader workers to use for ALL experiments (e.g. 4). '
              'If omitted, uses each config (or training script default).'
     )
+    parser.add_argument(
+        '--experiment_index',
+        type=int,
+        default=None,
+        metavar='N',
+        help='Run only the N-th experiment (1-based). If omitted, run all experiments.'
+    )
     
     args = parser.parse_args()
 
@@ -232,6 +239,15 @@ def main():
     if args.dry_run:
         print("DRY RUN MODE - No experiments will be executed")
     print()
+    
+    # Optionally restrict to a single experiment (1-based index)
+    if args.experiment_index is not None:
+        idx = args.experiment_index
+        if idx < 1 or idx > len(experiments):
+            print(f"Error: --experiment_index {idx} out of range (1 to {len(experiments)})")
+            sys.exit(1)
+        experiments = [experiments[idx - 1]]
+        print(f"Running only experiment index {idx}")
     
     # Run experiments sequentially
     results = []
