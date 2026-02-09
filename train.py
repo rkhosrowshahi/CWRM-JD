@@ -433,7 +433,8 @@ def main(args):
         logger.info(f'Resuming WandB run with ID: {args.wandb_run_id}')
     
     wandb.init(**wandb_kwargs)
-    
+    wandb_run_id = wandb.run.id if wandb.run is not None else None
+
     # Resume from checkpoint if specified
     start_epoch = 1
     global_step = 0
