@@ -31,7 +31,7 @@ imb_factor: 50
 seed: 1
 agg: mgda_gn
 mgda_epsilon: 1.0e-3
-mgda_max_iters: 10
+mgda_max_iters: 1
 autoaug: true
 cutout: true
 sampler: cben
