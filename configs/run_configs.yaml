@@ -4,12 +4,12 @@
 experiments:
   - name: "CIFAR10_IF200_seed1_baseline"
     config_path: "configs/cifar10/IF200/none/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_mean"
     config_path: "configs/cifar10/IF200/mean/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_upgrad"
     config_path: "configs/cifar10/IF200/upgrad/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_amtl"
     config_path: "configs/cifar10/IF200/amtl/seed1/config.yaml"

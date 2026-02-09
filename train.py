@@ -422,6 +422,8 @@ def main(args):
             "aggregator": args.agg,
             "bcl_in_moo": args.bcl_in_moo,
             "bcl_temp": str(args.bcl_temp),
+            "mgda_epsilon": str(args.mgda_epsilon),
+            "mgda_max_iters": str(args.mgda_max_iters),
         },
         "tags": [tag for tag in [args.dataset, args.arch, args.agg, args.sampler] if tag is not None]
     }

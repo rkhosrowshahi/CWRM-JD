@@ -4,24 +4,24 @@
 experiments:
   - name: "CIFAR10_IF200_seed1_baseline"
     config_path: "configs/cifar10/IF200/none/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_mean"
     config_path: "configs/cifar10/IF200/mean/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_upgrad"
     config_path: "configs/cifar10/IF200/upgrad/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_amtl"
     config_path: "configs/cifar10/IF200/amtl/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_mgda"
     config_path: "configs/cifar10/IF200/mgda/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_mgda_ln"
     config_path: "configs/cifar10/IF200/mgda_ln/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_mgda_gn"
     config_path: "configs/cifar10/IF200/mgda_gn/seed1/config.yaml"
-  
+
   - name: "CIFAR10_IF200_seed1_mgda_lgn"
     config_path: "configs/cifar10/IF200/mgda_lgn/seed1/config.yaml"

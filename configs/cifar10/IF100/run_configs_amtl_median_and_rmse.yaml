@@ -20,4 +20,3 @@ experiments:
 
   - name: "CIFAR10_IF100_seed999_amtl_rmse"
     config_path: "configs/cifar10/IF100/amtl_rmse/seed999/config.yaml"
-

@@ -1,39 +1,56 @@
 # Training Configuration
 # Dataset: CIFAR10, IF: IF50, Aggregator: mgda_lgn, Seed: seed1
 
+# --- Paths & I/O ---
 data_dir: ./data
+save_dir: ./checkpoints
+
+# --- Model ---
 arch: resnet32
 pretrained: false
-criterion: cwrm
 norm_strategy: none
+
+# --- Loss ---
+criterion: cwrm
+
+# --- Optimization ---
 optimizer: sgd
 lr: 0.1
-wd: 0.0005
+wd: 5.0e-4
 momentum: 0.9
 scheduler: warmup_multistep
 milestones: 160,180
+
+# --- Training ---
 batch_size: 256
 epochs: 200
 num_workers: 4
-save_dir: ./checkpoints
-resume: 
-wandb_run_id: 
-wandb_entity: rasa_research
-wandb_project: mo-ltl-with-cwrm
+
+# --- Dataset ---
+dataset: cifar10-lt
+imb_factor: 50
+seed: 1
+
+# --- Aggregation (MOO) ---
+agg: mgda_lgn
+mgda_epsilon: 1.0e-5
+mgda_max_iters: 250
+
+# --- Augmentation & sampling ---
+autoaug: true
+cutout: true
+sampler: cben
+
+# --- BCL & progressive ---
 bcl_temp: 0.1
 bcl_in_moo: false
 progressive: false
 prog_milestones: null
 prog_groups: 0
 prog_classes: 0
-dataset: cifar10-lt
-imb_factor: 50
-seed: 1
-agg: mgda_lgn
-mgda_epsilon: 1.0e-3
-mgda_max_iters: 10
-autoaug: true
-cutout: true
-sampler: cben
-wandb_name: CIFAR10_IF50_mgda_lgn_seed1
-wandb_group: CIFAR10_IF50_mgda_lgn
+
+# --- Weights & Biases ---
+wandb_entity: rasa_research
+wandb_project: mo-ltl-with-cwrm
+wandb_name: CIFAR10_IF50_mgda_lgn_maxiter250_1e-5eps_seed1
+wandb_group: CIFAR10_IF50_mgda_lgn_maxiter250_1e-5eps
