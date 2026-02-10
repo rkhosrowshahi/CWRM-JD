@@ -1,5 +1,5 @@
 # Training Configuration
-# Dataset: CIFAR10, IF: IF50, Aggregator: mgda, Seed: seed999
+# Dataset: CIFAR10, IF: IF50, Aggregator: mgda, Seed: seed1234
 
 # --- Paths & I/O ---
 data_dir: ./data
@@ -29,7 +29,7 @@ num_workers: 4
 # --- Dataset ---
 dataset: cifar10-lt
 imb_factor: 50
-seed: 999
+seed: 1234
 
 # --- Aggregation (MOO) ---
 agg: mgda
@@ -52,5 +52,5 @@ prog_classes: 0
 # --- Weights & Biases ---
 wandb_entity: rasa_research
 wandb_project: mo-ltl-with-cwrm
-wandb_name: CIFAR10_IF50_mgda_maxiter1_1e-5eps_seed999
+wandb_name: CIFAR10_IF50_mgda_maxiter1_1e-5eps_seed1234
 wandb_group: CIFAR10_IF50_mgda_maxiter1_1e-5eps
