@@ -34,7 +34,7 @@ seed: 999
 # --- Aggregation (MOO) ---
 agg: mgda_stable
 mgda_epsilon: 1.0e-2
-mgda_max_iters: 10
+mgda_max_iters: 2
 
 # --- Augmentation & sampling ---
 autoaug: true
@@ -52,5 +52,5 @@ prog_classes: 0
 # --- Weights & Biases ---
 wandb_entity: rasa_research
 wandb_project: mo-ltl-with-cwrm
-wandb_name: CIFAR10_IF100_mgda_stable_10iters_1e-2eps_seed999
-wandb_group: CIFAR10_IF100_mgda_stable_10iters_1e-2eps
+wandb_name: CIFAR10_IF100_mgda_stable_2iters_1e-2eps_seed999
+wandb_group: CIFAR10_IF100_mgda_stable_2iters_1e-2eps
