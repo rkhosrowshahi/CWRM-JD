@@ -1,0 +1,12 @@
+# Configuration file for running mgda_stable experiments
+# CIFAR100 IF200, aggregator: mgda_stable (no normalization), epsilon=1e-5, max_iters=250
+
+experiments:
+  - name: "CIFAR100_IF200_seed1_mgda_stable"
+    config_path: "configs/cifar100/IF200/mgda_stable/seed1/config.yaml"
+
+  - name: "CIFAR100_IF200_seed123_mgda_stable"
+    config_path: "configs/cifar100/IF200/mgda_stable/seed123/config.yaml"
+
+  - name: "CIFAR100_IF200_seed999_mgda_stable"
+    config_path: "configs/cifar100/IF200/mgda_stable/seed999/config.yaml"
