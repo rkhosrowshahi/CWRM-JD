@@ -377,6 +377,14 @@ def main(args):
             aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss')
         elif args.agg == 'mgda_lgn':
             aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss+')
+        elif args.agg == 'mgda_stable':
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, stable=True)
+        elif args.agg == 'mgda_stable_ln':
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='l2', stable=True)
+        elif args.agg == 'mgda_stable_gn':
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss', stable=True)
+        elif args.agg == 'mgda_stable_lgn':
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss+', stable=True)
         elif args.agg == 'dualproj':
             aggregator = DualProj()
         elif args.agg == 'nupgrad':
@@ -772,6 +780,7 @@ if __name__ == '__main__':
     parser.add_argument('--agg', type=str, default='none',
                         choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'amtl_median', 'amtl_rmse',
                                 'imtlg', 'mgda', 'mgda_ln', 'mgda_gn', 'mgda_lgn',
+                                'mgda_stable', 'mgda_stable_ln', 'mgda_stable_gn', 'mgda_stable_lgn',
                                 'dualproj', 'nupgrad', 'pnupgrad'],
                         help='Multi-objective gradient aggregation method')
     

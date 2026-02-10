@@ -28,6 +28,12 @@ class MGDA(GramianWeightedAggregator):
 
     :param epsilon: The value of :math:`\hat{\gamma}` below which we stop the optimization.
     :param max_iters: The maximum number of iterations of the optimization loop.
+    :param stable: If True, apply eigen-decomposition regularization to handle semi-positive definite
+        Gramians (common in multi-class classification with many classes). Eigen-decomposes
+        R = V Λ V^T, finds the smallest positive eigenvalue λ, clamps smaller eigenvalues to λ,
+        and reconstructs R̂ for a strictly PD matrix.
+    :param min_eigenvalue_eps: Threshold for "significantly positive" eigenvalues when ``stable=True``.
+        Eigenvalues below this are treated as numerical zeros.
 
     .. warning::
         When using ``norm_type`` other than ``"none"``, the iterative solver may exhibit
@@ -84,6 +90,8 @@ class MGDA(GramianWeightedAggregator):
         norm_type: _NormType = "none",
         epsilon: float = 1e-5,
         max_iters: int = 250,
+        stable: bool = False,
+        min_eigenvalue_eps: float = 1e-10,
     ):
         if norm_type not in ("none", "l2", "loss", "loss+"):
             raise ValueError(
@@ -91,12 +99,19 @@ class MGDA(GramianWeightedAggregator):
                 f"`norm_type = {norm_type!r}`."
             )
 
-        mgda_weighting = MGDAWeighting(norm_type=norm_type, epsilon=epsilon, max_iters=max_iters)
+        mgda_weighting = MGDAWeighting(
+            norm_type=norm_type,
+            epsilon=epsilon,
+            max_iters=max_iters,
+            stable=stable,
+            min_eigenvalue_eps=min_eigenvalue_eps,
+        )
         super().__init__(mgda_weighting)
         self._mgda_weighting = mgda_weighting
         self._norm_type = norm_type
         self._epsilon = epsilon
         self._max_iters = max_iters
+        self._stable = stable
 
     @property
     def mgda_weighting(self) -> "MGDAWeighting":
@@ -117,8 +132,24 @@ class MGDA(GramianWeightedAggregator):
     def __repr__(self) -> str:
         return (
             f"{self.__class__.__name__}(norm_type={self._norm_type!r}, "
-            f"epsilon={self._epsilon}, max_iters={self._max_iters})"
+            f"epsilon={self._epsilon}, max_iters={self._max_iters}, stable={self._stable})"
         )
+
+
+def StableMGDA(
+    norm_type: _NormType = "none",
+    epsilon: float = 1e-5,
+    max_iters: int = 250,
+    min_eigenvalue_eps: float = 1e-10,
+) -> MGDA:
+    """Convenience constructor for MGDA with eigen regularization enabled for semi-PSD Gramians."""
+    return MGDA(
+        norm_type=norm_type,
+        epsilon=epsilon,
+        max_iters=max_iters,
+        stable=True,
+        min_eigenvalue_eps=min_eigenvalue_eps,
+    )
 
 
 class MGDAWeighting(Weighting[PSDMatrix]):
@@ -150,6 +181,8 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         norm_type: _NormType = "none",
         epsilon: float = 1e-5,
         max_iters: int = 250,
+        stable: bool = False,
+        min_eigenvalue_eps: float = 1e-10,
     ):
         super().__init__()
 
@@ -162,6 +195,8 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         self.norm_type = norm_type
         self.epsilon = epsilon
         self.max_iters = max_iters
+        self.stable = stable
+        self.min_eigenvalue_eps = min_eigenvalue_eps
         self._losses: Tensor | None = None
 
         self.convergence_count = None
@@ -195,6 +230,10 @@ class MGDAWeighting(Weighting[PSDMatrix]):
             gramian = self._normalize_gramian_loss(gramian)
         elif self.norm_type == "loss+":
             gramian = self._normalize_gramian_loss_plus(gramian)
+
+        # Eigen regularization: ensure R is strictly positive definite for stability
+        if self.stable:
+            gramian = self._regularize_gramian_eigen(gramian)
 
         device = gramian.device
         dtype = gramian.dtype
@@ -236,6 +275,38 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         grad_norms = torch.sqrt(torch.diag(gramian).clamp(min=1e-20))
         norm_matrix = grad_norms.unsqueeze(1) * grad_norms.unsqueeze(0)
         return gramian / norm_matrix
+
+    def _regularize_gramian_eigen(self, gramian: Tensor) -> Tensor:
+        r"""
+        Regularize the Gramian R for numerical stability when semi-positive definite.
+
+        In multi-class classification with many classes, R = G^T G may be semi-positive definite.
+        We eigen-decompose R = V Λ V^T, find the smallest *positive* eigenvalue λ (significantly
+        above numerical zero), set all eigenvalues smaller than λ to λ, and reconstruct
+        R̂ = V Λ̂ V^T. This yields a strictly positive definite matrix for the QP solver.
+
+        Reference: supervisor's formulation for stable MGDA.
+        """
+        # R is symmetric; eigh returns (eigenvalues ascending, eigenvectors)
+        eigenvalues, V = torch.linalg.eigh(gramian)
+
+        # Find smallest positive eigenvalue (significantly above numerical zero)
+        positive_mask = eigenvalues > self.min_eigenvalue_eps
+        if positive_mask.any():
+            lambda_min_pos = eigenvalues[positive_mask].min().item()
+        else:
+            # Fallback: all eigenvalues near zero (rank-deficient case)
+            # Use a small fraction of the largest eigenvalue or a fixed minimum
+            max_eig = eigenvalues.abs().max().clamp(min=1e-30)
+            lambda_min_pos = max(max_eig.item() * 1e-6, 1e-12)
+
+        # Clamp eigenvalues: set all < λ to λ
+        eigenvalues_reg = eigenvalues.clamp(min=lambda_min_pos)
+
+        # Reconstruct R̂ = V @ diag(Λ̂) @ V^T
+        # V has columns as eigenvectors; R = V @ diag(evals) @ V.T
+        gramian_reg = V @ (eigenvalues_reg.unsqueeze(1) * V.T)
+        return gramian_reg
 
     def _normalize_gramian_loss(self, gramian: Tensor) -> Tensor:
         """
