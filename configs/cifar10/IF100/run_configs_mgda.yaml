@@ -3,38 +3,38 @@
 # Aggregators: mgda, mgda_ln, mgda_gn, mgda_lgn
 
 experiments:
-  - name: "CIFAR10_IF100_seed1_mgda"
-    config_path: "configs/cifar10/IF100/mgda/seed1/config.yaml"
+  # - name: "CIFAR10_IF100_seed1_mgda"
+  #   config_path: "configs/cifar10/IF100/mgda/seed1/config.yaml"
 
-  - name: "CIFAR10_IF100_seed1_mgda_ln"
-    config_path: "configs/cifar10/IF100/mgda_ln/seed1/config.yaml"
+  # - name: "CIFAR10_IF100_seed1_mgda_ln"
+  #   config_path: "configs/cifar10/IF100/mgda_ln/seed1/config.yaml"
 
-  - name: "CIFAR10_IF100_seed1_mgda_gn"
-    config_path: "configs/cifar10/IF100/mgda_gn/seed1/config.yaml"
+  # - name: "CIFAR10_IF100_seed1_mgda_gn"
+  #   config_path: "configs/cifar10/IF100/mgda_gn/seed1/config.yaml"
 
-  - name: "CIFAR10_IF100_seed1_mgda_lgn"
-    config_path: "configs/cifar10/IF100/mgda_lgn/seed1/config.yaml"
+  # - name: "CIFAR10_IF100_seed1_mgda_lgn"
+  #   config_path: "configs/cifar10/IF100/mgda_lgn/seed1/config.yaml"
 
-  - name: "CIFAR10_IF100_seed123_mgda"
-    config_path: "configs/cifar10/IF100/mgda/seed123/config.yaml"
+  # - name: "CIFAR10_IF100_seed123_mgda"
+  #   config_path: "configs/cifar10/IF100/mgda/seed123/config.yaml"
 
   - name: "CIFAR10_IF100_seed123_mgda_ln"
     config_path: "configs/cifar10/IF100/mgda_ln/seed123/config.yaml"
 
-  - name: "CIFAR10_IF100_seed123_mgda_gn"
-    config_path: "configs/cifar10/IF100/mgda_gn/seed123/config.yaml"
+  # - name: "CIFAR10_IF100_seed123_mgda_gn"
+  #   config_path: "configs/cifar10/IF100/mgda_gn/seed123/config.yaml"
 
-  - name: "CIFAR10_IF100_seed123_mgda_lgn"
-    config_path: "configs/cifar10/IF100/mgda_lgn/seed123/config.yaml"
+  # - name: "CIFAR10_IF100_seed123_mgda_lgn"
+  #   config_path: "configs/cifar10/IF100/mgda_lgn/seed123/config.yaml"
 
-  - name: "CIFAR10_IF100_seed999_mgda"
-    config_path: "configs/cifar10/IF100/mgda/seed999/config.yaml"
+  # - name: "CIFAR10_IF100_seed999_mgda"
+  #   config_path: "configs/cifar10/IF100/mgda/seed999/config.yaml"
 
-  - name: "CIFAR10_IF100_seed999_mgda_ln"
-    config_path: "configs/cifar10/IF100/mgda_ln/seed999/config.yaml"
+  # - name: "CIFAR10_IF100_seed999_mgda_ln"
+  #   config_path: "configs/cifar10/IF100/mgda_ln/seed999/config.yaml"
 
-  - name: "CIFAR10_IF100_seed999_mgda_gn"
-    config_path: "configs/cifar10/IF100/mgda_gn/seed999/config.yaml"
+  # - name: "CIFAR10_IF100_seed999_mgda_gn"
+  #   config_path: "configs/cifar10/IF100/mgda_gn/seed999/config.yaml"
 
-  - name: "CIFAR10_IF100_seed999_mgda_lgn"
-    config_path: "configs/cifar10/IF100/mgda_lgn/seed999/config.yaml"
+  # - name: "CIFAR10_IF100_seed999_mgda_lgn"
+  #   config_path: "configs/cifar10/IF100/mgda_lgn/seed999/config.yaml"

@@ -281,11 +281,9 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         Regularize the Gramian R for numerical stability when semi-positive definite.
 
         In multi-class classification with many classes, R = G^T G may be semi-positive definite.
-        We eigen-decompose R = V Λ V^T, find the smallest *positive* eigenvalue λ (significantly
-        above numerical zero), set all eigenvalues smaller than λ to λ, and reconstruct
-        R̂ = V Λ̂ V^T. This yields a strictly positive definite matrix for the QP solver.
-
-        Reference: supervisor's formulation for stable MGDA.
+        We eigen-decompose R = V /\ V^T, find the smallest *positive* eigenvalue (significantly
+        above numerical zero), set all eigenvalues smaller than the smallest positive eigenvalue to the smallest positive eigenvalue, and reconstruct
+        R̂ = V /\ V^T. This yields a strictly positive definite matrix for the QP solver.
         """
         # R is symmetric; eigh returns (eigenvalues ascending, eigenvectors)
         eigenvalues, V = torch.linalg.eigh(gramian)
@@ -300,10 +298,10 @@ class MGDAWeighting(Weighting[PSDMatrix]):
             max_eig = eigenvalues.abs().max().clamp(min=1e-30)
             lambda_min_pos = max(max_eig.item() * 1e-6, 1e-12)
 
-        # Clamp eigenvalues: set all < λ to λ
+        # Clamp eigenvalues: set all < smallest positive eigenvalue to smallest positive eigenvalue
         eigenvalues_reg = eigenvalues.clamp(min=lambda_min_pos)
 
-        # Reconstruct R̂ = V @ diag(Λ̂) @ V^T
+        # Reconstruct R̂ = V @ diag(/\) @ V^T
         # V has columns as eigenvectors; R = V @ diag(evals) @ V.T
         gramian_reg = V @ (eigenvalues_reg.unsqueeze(1) * V.T)
         return gramian_reg
