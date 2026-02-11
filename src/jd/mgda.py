@@ -30,7 +30,7 @@ class MGDA(GramianWeightedAggregator):
     :param max_iters: The maximum number of iterations of the optimization loop.
     :param stable: If True, apply eigen-decomposition regularization to handle semi-positive definite
         Gramians (common in multi-class classification with many classes). Eigen-decomposes
-        R = V \Lambda V^{\top}, finds the smallest positive eigenvalue \lambda, clamps
+        R = V \Lambda V^', finds the smallest positive eigenvalue \lambda, clamps
         smaller eigenvalues to \lambda, and reconstructs \hat{R} for a
         strictly PD matrix.
     :param min_eigenvalue_eps: Threshold for "significantly positive" eigenvalues when ``stable=True``.
@@ -281,10 +281,10 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         r"""
         Regularize the Gramian R for numerical stability when semi-positive definite.
 
-        In multi-class classification with many classes, R = G^{\top} G may be semi-positive
-        definite. We eigen-decompose R = V \Lambda V^{\top}, find the smallest *positive*
+        In multi-class classification with many classes, R = G^' G may be semi-positive
+        definite. We eigen-decompose R = V \Lambda V^', find the smallest *positive*
         eigenvalue \lambda (significantly above numerical zero), set all eigenvalues smaller
-        than \lambda to \lambda, and reconstruct \hat{R} = V \hat{\Lambda} V^{\top}. This yields
+        than \lambda to \lambda, and reconstruct \hat{R} = V \hat{\Lambda} V^'. This yields
         a strictly positive definite matrix for the QP solver.
         """
         # R is symmetric; eigh returns (eigenvalues ascending, eigenvectors)
