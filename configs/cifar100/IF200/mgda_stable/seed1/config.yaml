@@ -35,6 +35,7 @@ seed: 1
 agg: mgda_stable
 mgda_epsilon: 1.0e-5
 mgda_max_iters: 250
+mgda_min_eigenvalue_eps: 1e-3
 
 # --- Augmentation & sampling ---
 autoaug: true

@@ -378,13 +378,13 @@ def main(args):
         elif args.agg == 'mgda_lgn':
             aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss+')
         elif args.agg == 'mgda_stable':
-            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, stable=True)
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, stable=True, min_eigenvalue_eps=args.mgda_min_eigenvalue_eps)
         elif args.agg == 'mgda_stable_ln':
-            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='l2', stable=True)
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='l2', stable=True, min_eigenvalue_eps=args.mgda_min_eigenvalue_eps)
         elif args.agg == 'mgda_stable_gn':
-            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss', stable=True)
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss', stable=True, min_eigenvalue_eps=args.mgda_min_eigenvalue_eps)
         elif args.agg == 'mgda_stable_lgn':
-            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss+', stable=True)
+            aggregator = MGDA(epsilon=args.mgda_epsilon, max_iters=args.mgda_max_iters, norm_type='loss+', stable=True, min_eigenvalue_eps=args.mgda_min_eigenvalue_eps)
         elif args.agg == 'dualproj':
             aggregator = DualProj()
         elif args.agg == 'nupgrad':
@@ -432,6 +432,7 @@ def main(args):
             "bcl_temp": str(args.bcl_temp),
             "mgda_epsilon": str(args.mgda_epsilon),
             "mgda_max_iters": str(args.mgda_max_iters),
+            "mgda_min_eigenvalue_eps": str(args.mgda_min_eigenvalue_eps),
         },
         "tags": [tag for tag in [args.dataset, args.arch, args.agg, args.sampler] if tag is not None]
     }
@@ -789,6 +790,9 @@ if __name__ == '__main__':
     
     parser.add_argument('--mgda_max_iters', type=int, default=250,
                         help='Maximum iterations for MGDA aggregator')
+    
+    parser.add_argument('--mgda_min_eigenvalue_eps', type=float, default=1e-6,
+                        help='Min eigenvalue threshold for mgda_stable* (eigenvalues below this are clamped)')
     
     # ===== Optimization Parameters =====
     parser.add_argument('--optimizer', type=str, default='sgd',

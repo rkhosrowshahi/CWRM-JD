@@ -282,13 +282,10 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         Regularize the Gramian R for numerical stability when semi-positive definite.
 
         In multi-class classification with many classes, R = G^' G may be semi-positive
-        definite. We eigen-decompose R = V \Lambda V^', clamp eigenvalues below
-        min_eigenvalue_eps to min_eigenvalue_eps, and reconstruct \hat{R} = V \hat{\Lambda} V^'.
-        This yields a strictly positive definite matrix for the QP solver.
-
-        Using a fixed cutoff (min_eigenvalue_eps) rather than the smallest positive eigenvalue
-        avoids artificially inflating tiny eigenvalues when there is a large gap between
-        numerical zeros and the smallest meaningful eigenvalue.
+        definite. We eigen-decompose R = V \Lambda V^', find the smallest *positive*
+        eigenvalue \lambda (significantly above numerical zero), set all eigenvalues smaller
+        than \lambda to \lambda, and reconstruct \hat{R} = V \hat{\Lambda} V^'. This yields
+        a strictly positive definite matrix for the QP solver.
         """
         # R is symmetric; eigh returns (eigenvalues ascending, eigenvectors)
         eigenvalues, V = torch.linalg.eigh(gramian)
