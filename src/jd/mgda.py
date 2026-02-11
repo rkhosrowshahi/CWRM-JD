@@ -23,15 +23,16 @@ class MGDA(GramianWeightedAggregator):
         - ``"l2"``: Normalize each gradient by its L2 norm.
         - ``"loss"``: Normalize each gradient by its corresponding loss value. Requires calling
           :meth:`set_losses` before each aggregation.
-        - ``"loss+"``: Normalize each gradient by (loss × L2 norm). Requires calling
+        - ``"loss+"``: Normalize each gradient by (loss \times L2 norm). Requires calling
           :meth:`set_losses` before each aggregation.
 
-    :param epsilon: The value of :math:`\hat{\gamma}` below which we stop the optimization.
+    :param epsilon: The value of \hat{\gamma} below which we stop the optimization.
     :param max_iters: The maximum number of iterations of the optimization loop.
     :param stable: If True, apply eigen-decomposition regularization to handle semi-positive definite
         Gramians (common in multi-class classification with many classes). Eigen-decomposes
-        R = V Λ V^T, finds the smallest positive eigenvalue λ, clamps smaller eigenvalues to λ,
-        and reconstructs R̂ for a strictly PD matrix.
+        R = V \Lambda V^{\top}, finds the smallest positive eigenvalue \lambda, clamps
+        smaller eigenvalues to \lambda, and reconstructs \hat{R} for a
+        strictly PD matrix.
     :param min_eigenvalue_eps: Threshold for "significantly positive" eigenvalues when ``stable=True``.
         Eigenvalues below this are treated as numerical zeros.
 
@@ -163,10 +164,10 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         - ``"l2"``: Normalize each gradient by its L2 norm.
         - ``"loss"``: Normalize each gradient by its corresponding loss value. Requires calling
           :meth:`set_losses` before each forward pass.
-        - ``"loss+"``: Normalize each gradient by (loss × L2 norm). Requires calling
+        - ``"loss+"``: Normalize each gradient by (loss \times L2 norm). Requires calling
           :meth:`set_losses` before each forward pass.
 
-    :param epsilon: The value of :math:`\hat{\gamma}` below which we stop the optimization.
+    :param epsilon: The value of \hat{\gamma} below which we stop the optimization.
     :param max_iters: The maximum number of iterations of the optimization loop.
 
     .. warning::
@@ -280,10 +281,11 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         r"""
         Regularize the Gramian R for numerical stability when semi-positive definite.
 
-        In multi-class classification with many classes, R = G^T G may be semi-positive definite.
-        We eigen-decompose R = V /\ V^T, find the smallest *positive* eigenvalue (significantly
-        above numerical zero), set all eigenvalues smaller than the smallest positive eigenvalue to the smallest positive eigenvalue, and reconstruct
-        R̂ = V /\ V^T. This yields a strictly positive definite matrix for the QP solver.
+        In multi-class classification with many classes, R = G^{\top} G may be semi-positive
+        definite. We eigen-decompose R = V \Lambda V^{\top}, find the smallest *positive*
+        eigenvalue \lambda (significantly above numerical zero), set all eigenvalues smaller
+        than \lambda to \lambda, and reconstruct \hat{R} = V \hat{\Lambda} V^{\top}. This yields
+        a strictly positive definite matrix for the QP solver.
         """
         # R is symmetric; eigh returns (eigenvalues ascending, eigenvectors)
         eigenvalues, V = torch.linalg.eigh(gramian)
@@ -298,10 +300,10 @@ class MGDAWeighting(Weighting[PSDMatrix]):
             max_eig = eigenvalues.abs().max().clamp(min=1e-30)
             lambda_min_pos = max(max_eig.item() * 1e-6, 1e-12)
 
-        # Clamp eigenvalues: set all < smallest positive eigenvalue to smallest positive eigenvalue
+        # Clamp eigenvalues: set all < λ to λ
         eigenvalues_reg = eigenvalues.clamp(min=lambda_min_pos)
 
-        # Reconstruct R̂ = V @ diag(/\) @ V^T
+        # Reconstruct \hat{R} = V @ diag(\hat{\Lambda}) @ V^T
         # V has columns as eigenvectors; R = V @ diag(evals) @ V.T
         gramian_reg = V @ (eigenvalues_reg.unsqueeze(1) * V.T)
         return gramian_reg
@@ -332,7 +334,7 @@ class MGDAWeighting(Weighting[PSDMatrix]):
 
     def _normalize_gramian_loss_plus(self, gramian: Tensor) -> Tensor:
         """
-        Normalize the Gramian as if each gradient was normalized by (loss × L2 norm).
+        Normalize the Gramian as if each gradient was normalized by (loss \times L2 norm).
 
         If G = J @ J.T, normalizing each row of J by (loss[i] * ||J[i]||) gives:
         G_norm[i,j] = G[i,j] / (loss[i] * ||J[i]|| * loss[j] * ||J[j]||)
