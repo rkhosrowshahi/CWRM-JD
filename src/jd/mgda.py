@@ -282,26 +282,30 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         Regularize the Gramian R for numerical stability when semi-positive definite.
 
         In multi-class classification with many classes, R = G^' G may be semi-positive
-        definite. We eigen-decompose R = V \Lambda V^', find the smallest *positive*
-        eigenvalue \lambda (significantly above numerical zero), set all eigenvalues smaller
-        than \lambda to \lambda, and reconstruct \hat{R} = V \hat{\Lambda} V^'. This yields
-        a strictly positive definite matrix for the QP solver.
+        definite. We eigen-decompose R = V \Lambda V^', clamp eigenvalues below
+        min_eigenvalue_eps to min_eigenvalue_eps, and reconstruct \hat{R} = V \hat{\Lambda} V^'.
+        This yields a strictly positive definite matrix for the QP solver.
+
+        Using a fixed cutoff (min_eigenvalue_eps) rather than the smallest positive eigenvalue
+        avoids artificially inflating tiny eigenvalues when there is a large gap between
+        numerical zeros and the smallest meaningful eigenvalue.
         """
         # R is symmetric; eigh returns (eigenvalues ascending, eigenvectors)
         eigenvalues, V = torch.linalg.eigh(gramian)
 
-        # Find smallest positive eigenvalue (significantly above numerical zero)
-        positive_mask = eigenvalues > self.min_eigenvalue_eps
-        if positive_mask.any():
-            lambda_min_pos = eigenvalues[positive_mask].min().item()
-        else:
-            # Fallback: all eigenvalues near zero (rank-deficient case)
-            # Use a small fraction of the largest eigenvalue or a fixed minimum
-            max_eig = eigenvalues.abs().max().clamp(min=1e-30)
-            lambda_min_pos = max(max_eig.item() * 1e-6, 1e-12)
+        # Debug: print eigenvalues for diagnosis (magnitudes, count below cutoff, etc.)
+        evals_np = eigenvalues.detach().cpu().numpy()
+        n_below = (eigenvalues <= self.min_eigenvalue_eps).sum().item()
+        print(
+            f"[MGDA eigen] eigenvalues: {evals_np}, "
+            f"min={evals_np.min():.3e}, max={evals_np.max():.3e}, "
+            f"n_below_cutoff={n_below}/{len(evals_np)}, cutoff={self.min_eigenvalue_eps:.3e}"
+        )
 
-        # Clamp eigenvalues: set all < λ to λ
-        eigenvalues_reg = eigenvalues.clamp(min=lambda_min_pos)
+        # Clamp eigenvalues: set all < min_eigenvalue_eps to min_eigenvalue_eps.
+        # A fixed cutoff avoids over-inflation when lambda_min_pos >> cutoff (e.g. spectrum
+        # with many near-zeros and one large positive eigenvalue).
+        eigenvalues_reg = eigenvalues.clamp(min=self.min_eigenvalue_eps)
 
         # Reconstruct \hat{R} = V @ diag(\hat{\Lambda}) @ V^T
         # V has columns as eigenvectors; R = V @ diag(evals) @ V.T
