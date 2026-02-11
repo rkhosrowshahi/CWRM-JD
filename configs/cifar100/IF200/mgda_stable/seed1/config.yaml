@@ -53,5 +53,5 @@ prog_classes: 0
 # --- Weights & Biases ---
 wandb_entity: rasa_research
 wandb_project: mo-ltl-with-cwrm
-wandb_name: CIFAR100_IF200_mgda_stable_250iters_1e-5eps_seed1
-wandb_group: CIFAR100_IF200_mgda_stable_250iters_1e-5eps
+wandb_name: CIFAR100_IF200_mgda_stable_250iters_1e-5eps_1e-3min_eigenvalue_eps_seed1
+wandb_group: CIFAR100_IF200_mgda_stable_250iters_1e-5eps_1e-3min_eigenvalue_eps
