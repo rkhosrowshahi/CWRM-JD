@@ -437,6 +437,8 @@ def main(args):
         else:
             raise ValueError(f'Unsupported aggregator: {args.agg}')
     print(f'Using aggregator: {args.agg}', aggregator)
+
+    aggregator.weighting.register_forward_hook(print_gd_similarity)
     
     # Setup wandb - handle resuming
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
