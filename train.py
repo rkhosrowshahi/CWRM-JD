@@ -147,7 +147,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     
                     # Clean up gradient computation memory
                     del bcl_grads
-                    cleanup_gpu_memory()
+                    # cleanup_gpu_memory()
                 bcl_loss = bcl_loss.item()
         else:
                 inputs, targets = inputs.to(device), targets.to(device)
@@ -163,9 +163,16 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                         aggregator.set_losses(losses.detach())
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 
+        # Compute L2 norm of aggregated gradients (before optimizer.step) for logging
+        agg_grad_l2_norm = None
+        if aggregator is not None:
+            agg_grad_l2_norm = torch.nn.utils.clip_grad_norm_(
+                model.parameters(), float('inf')
+            ).item()
+
         optimizer.step()
         # Clean up after optimizer step
-        cleanup_gpu_memory()
+        # cleanup_gpu_memory()
         
         running_class_losses += all_class_losses.detach().cpu().numpy()
         running_total_loss += total_loss.item()
@@ -221,6 +228,9 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                 if w.gamma is not None:
                     g = w.gamma
                     log_dict['Train/mgda_gamma'] = g.item() if hasattr(g, 'item') else float(g)
+
+            if agg_grad_l2_norm is not None:
+                log_dict['Train/agg_grad_l2_norm'] = agg_grad_l2_norm
             
             wandb.log(log_dict, step=global_step)
     

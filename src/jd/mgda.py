@@ -236,6 +236,9 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         if self.stable:
             gramian = self._regularize_gramian_eigen(gramian)
 
+        l2_norm_gramian = torch.linalg.norm(gramian)
+        print(f'L2 norm of gramian: {l2_norm_gramian:.3e}')
+
         device = gramian.device
         dtype = gramian.dtype
 
@@ -261,6 +264,10 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         #     print(f'MGDA did not converge in {self.max_iters} iterations, gamma = {gamma:.3e} >= epsilon = {self.epsilon:.3e}')
         self.convergence_count = i + 1
         self.gamma = gamma
+
+        agg_grads = alpha @ gramian
+        l2_norm_agg_grads = torch.linalg.norm(agg_grads)
+        print(f'L2 norm of aggregated gradients: {l2_norm_agg_grads:.3e}')
 
         return alpha
 
@@ -293,11 +300,11 @@ class MGDAWeighting(Weighting[PSDMatrix]):
         # Debug: print eigenvalues for diagnosis (magnitudes, count below cutoff, etc.)
         evals_np = eigenvalues.detach().cpu().numpy()
         n_below = (eigenvalues <= self.min_eigenvalue_eps).sum().item()
-        print(
-            f"[MGDA eigen] eigenvalues: {evals_np}, "
-            f"min={evals_np.min():.3e}, max={evals_np.max():.3e}, "
-            f"n_below_cutoff={n_below}/{len(evals_np)}, cutoff={self.min_eigenvalue_eps:.3e}"
-        )
+        # print(
+        #     f"[MGDA eigen] eigenvalues: {evals_np}, "
+        #     f"min={evals_np.min():.3e}, max={evals_np.max():.3e}, "
+        #     f"n_below_cutoff={n_below}/{len(evals_np)}, cutoff={self.min_eigenvalue_eps:.3e}"
+        # )
 
         # Clamp eigenvalues: set all < min_eigenvalue_eps to min_eigenvalue_eps.
         # A fixed cutoff avoids over-inflation when lambda_min_pos >> cutoff (e.g. spectrum
