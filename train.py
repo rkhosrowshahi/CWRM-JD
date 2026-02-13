@@ -48,6 +48,36 @@ def log_memory_usage(logger, stage=""):
         reserved = torch.cuda.memory_reserved() / 1024**3    # GB
         logger.debug(f"GPU Memory {stage}: Allocated: {allocated:.2f}GB, Reserved: {reserved:.2f}GB")
 
+def print_gd_similarity(module, inputs: tuple[torch.Tensor, ...], weights: torch.Tensor) -> None:
+    """
+    Hook function to compute and log cosine similarity between weighted and mean gradients.
+    
+    This function is registered as a forward hook to monitor how similar the weighted
+    aggregated gradient (from multi-task learning) is to the simple average gradient.
+    Higher similarity indicates the aggregator is producing gradients close to uniform
+    averaging, while lower similarity suggests more task-specific weighting.
+    
+    Args:
+        module: Aggregator module instance; must have _hook_step attr set before backward
+        inputs: Tuple containing gradient matrix of shape (num_tasks, num_params)
+        weights: Tensor of shape (num_tasks,) containing task weights
+        
+    Returns:
+        None
+    """
+    matrix = inputs[0]
+    # Compute mean gradient (simple average across tasks)
+    gd_output = matrix.mean(dim=0)
+    # Compute weighted aggregated gradient
+    # matrix shape: [num_tasks, num_params], weights shape: [num_tasks]
+    weighted_grad = (matrix.T @ weights)  # Shape: [num_params]
+    similarity = torch.nn.functional.cosine_similarity(weighted_grad, gd_output, dim=0)
+    similarity_value = similarity.item()
+    # print(f"Cosine similarity: {similarity_value:.4f}")
+    step = getattr(module, '_hook_step', None)
+    if wandb.run is not None and step is not None:
+        wandb.log({"Train/gradient_similarity": similarity_value}, step=step)
+
 
 def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, progressive, num_classes, epoch, global_step, device, args):
     """Train for one epoch. Global step is incremented only here (per batch) and exposed as global_step."""
@@ -128,6 +158,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     # Set losses for MGDA aggregators that need it
                     if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
                         aggregator.set_losses(losses.detach())
+                    aggregator._hook_step = global_step  # for gradient_similarity hook
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 else:
                     # Compute BCL gradients
@@ -136,6 +167,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
                         aggregator.set_losses(losses.detach())
                     # Apply multi-objective optimization for other losses
+                    aggregator._hook_step = global_step  # for gradient_similarity hook
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                     # Add BCL gradients to existing gradients
                     bcl_weight = 0.8
@@ -161,6 +193,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     # Set losses for MGDA aggregators that need it
                     if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
                         aggregator.set_losses(losses.detach())
+                    aggregator._hook_step = global_step  # for gradient_similarity hook
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 
         # Compute L2 norm of aggregated gradients (before optimizer.step) for logging
