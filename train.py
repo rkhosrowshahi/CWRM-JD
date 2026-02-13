@@ -48,6 +48,9 @@ def log_memory_usage(logger, stage=""):
         reserved = torch.cuda.memory_reserved() / 1024**3    # GB
         logger.debug(f"GPU Memory {stage}: Allocated: {allocated:.2f}GB, Reserved: {reserved:.2f}GB")
 
+# Global step for gradient_similarity hook
+_global_step = 0
+
 def print_gd_similarity(module, inputs: tuple[torch.Tensor, ...], weights: torch.Tensor) -> None:
     """
     Hook function to compute and log cosine similarity between weighted and mean gradients.
@@ -58,7 +61,7 @@ def print_gd_similarity(module, inputs: tuple[torch.Tensor, ...], weights: torch
     averaging, while lower similarity suggests more task-specific weighting.
     
     Args:
-        module: Aggregator module instance; must have _hook_step attr set before backward
+        module: Weighting module instance (hook is registered on aggregator.weighting)
         inputs: Tuple containing gradient matrix of shape (num_tasks, num_params)
         weights: Tensor of shape (num_tasks,) containing task weights
         
@@ -74,13 +77,13 @@ def print_gd_similarity(module, inputs: tuple[torch.Tensor, ...], weights: torch
     similarity = torch.nn.functional.cosine_similarity(weighted_grad, gd_output, dim=0)
     similarity_value = similarity.item()
     # print(f"Cosine similarity: {similarity_value:.4f}")
-    step = getattr(module, '_hook_step', None)
-    if wandb.run is not None and step is not None:
-        wandb.log({"Train/gradient_similarity": similarity_value}, step=step)
+    if wandb.run is not None:
+        wandb.log({"Train/gradient_similarity": similarity_value}, step=_global_step)
 
 
 def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, progressive, num_classes, epoch, global_step, device, args):
     """Train for one epoch. Global step is incremented only here (per batch) and exposed as global_step."""
+    global _global_step
     running_class_losses = np.zeros(num_classes)
     running_total_loss = 0.0
     model.train()
@@ -158,7 +161,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     # Set losses for MGDA aggregators that need it
                     if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
                         aggregator.set_losses(losses.detach())
-                    aggregator._hook_step = global_step  # for gradient_similarity hook
+                    _global_step = global_step
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 else:
                     # Compute BCL gradients
@@ -167,7 +170,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
                         aggregator.set_losses(losses.detach())
                     # Apply multi-objective optimization for other losses
-                    aggregator._hook_step = global_step  # for gradient_similarity hook
+                    _global_step = global_step
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                     # Add BCL gradients to existing gradients
                     bcl_weight = 0.8
@@ -193,7 +196,7 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     # Set losses for MGDA aggregators that need it
                     if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
                         aggregator.set_losses(losses.detach())
-                    aggregator._hook_step = global_step  # for gradient_similarity hook
+                    _global_step = global_step
                     backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
                 
         # Compute L2 norm of aggregated gradients (before optimizer.step) for logging
@@ -498,6 +501,7 @@ def main(args):
     
     if args.resume:
         if os.path.isfile(args.resume):
+            global _global_step
             logger.info(f'Loading checkpoint {args.resume}')
             checkpoint = torch.load(args.resume, map_location=device, weights_only=False)
             model.load_state_dict(checkpoint['model_state_dict'])
@@ -505,6 +509,7 @@ def main(args):
             scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
             start_epoch = checkpoint['epoch'] + 1
             global_step = checkpoint['global_step'] if 'global_step' in checkpoint else start_epoch * len(train_loader)
+            _global_step = global_step
             
             # If no wandb_run_id was provided as argument, try to get it from checkpoint
             if not args.wandb_run_id and 'wandb_run_id' in checkpoint:
