@@ -11,7 +11,9 @@ configs/
 │   │   ├── none/          # Baseline (no aggregator)
 │   │   ├── mean/          # Mean aggregator
 │   │   ├── upgrad/        # UPGrad aggregator
-│   │   └── amtl/          # AlignedMTL aggregator
+│   │   ├── amtl/          # AlignedMTL aggregator
+│   │   ├── comfort/       # COMFORT (MGDA + UPGrad with beta schedule)
+│   │   └── comfort_stable/ # COMFORT with stable MGDA branch
 │   ├── IF100/
 │   └── IF200/
 ├── cifar100/

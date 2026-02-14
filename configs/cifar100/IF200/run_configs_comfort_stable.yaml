@@ -1,0 +1,18 @@
+# Configuration file for running COMFORT (stable MGDA branch) experiments
+# CIFAR100 IF200, aggregator: comfort_stable
+
+experiments:
+  - name: "CIFAR100_IF200_seed1_comfort_stable"
+    config_path: "configs/cifar100/IF200/comfort_stable/seed1/config.yaml"
+
+  - name: "CIFAR100_IF200_seed123_comfort_stable"
+    config_path: "configs/cifar100/IF200/comfort_stable/seed123/config.yaml"
+
+  - name: "CIFAR100_IF200_seed999_comfort_stable"
+    config_path: "configs/cifar100/IF200/comfort_stable/seed999/config.yaml"
+
+  - name: "CIFAR100_IF200_seed1234_comfort_stable"
+    config_path: "configs/cifar100/IF200/comfort_stable/seed1234/config.yaml"
+
+  - name: "CIFAR100_IF200_seed12345_comfort_stable"
+    config_path: "configs/cifar100/IF200/comfort_stable/seed12345/config.yaml"

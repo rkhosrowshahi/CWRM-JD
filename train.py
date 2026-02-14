@@ -24,7 +24,7 @@ from sklearn.metrics import f1_score
 from src.objectives.bcl import BalSCL
 from src.progressive import ProgressiveClassAddition
 from src.dataset.dataloader import get_dataset
-from src.jd import NUPGrad, PNUPGrad, AlignedMTL, MGDA
+from src.jd import NUPGrad, PNUPGrad, AlignedMTL, MGDA, COMFORT
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
@@ -437,6 +437,28 @@ def main(args):
             aggregator = NUPGrad()
         elif args.agg == 'pnupgrad':
             aggregator = PNUPGrad(prob=0.5)
+        elif args.agg == 'comfort':
+            aggregator = COMFORT(
+                mgda_epsilon=args.mgda_epsilon,
+                mgda_max_iters=args.mgda_max_iters,
+                mgda_stable=False,
+                mgda_min_eigenvalue_eps=args.mgda_min_eigenvalue_eps,
+                beta_k=args.comfort_beta_k,
+                beta_a=args.comfort_beta_a,
+                beta_l=args.comfort_beta_l,
+                beta_u=args.comfort_beta_u,
+            )
+        elif args.agg == 'comfort_stable':
+            aggregator = COMFORT(
+                mgda_epsilon=args.mgda_epsilon,
+                mgda_max_iters=args.mgda_max_iters,
+                mgda_stable=True,
+                mgda_min_eigenvalue_eps=args.mgda_min_eigenvalue_eps,
+                beta_k=args.comfort_beta_k,
+                beta_a=args.comfort_beta_a,
+                beta_l=args.comfort_beta_l,
+                beta_u=args.comfort_beta_u,
+            )
         else:
             raise ValueError(f'Unsupported aggregator: {args.agg}')
     print(f'Using aggregator: {args.agg}', aggregator)
@@ -528,6 +550,8 @@ def main(args):
     for epoch in range(start_epoch, args.epochs + 1):
         logger.info(f'\nEpoch {epoch}/{args.epochs}')
         logger.info(f'Learning rate: {scheduler.get_last_lr()[0]:.6f}')
+        if hasattr(current_aggregator, 'set_epoch'):
+            current_aggregator.set_epoch(epoch, args.epochs)
 
         if args.progressive:
             train_reduced_dataset = progressive.get_dataset(epoch)
@@ -832,7 +856,7 @@ if __name__ == '__main__':
                         choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'amtl_median', 'amtl_rmse',
                                 'imtlg', 'mgda', 'mgda_ln', 'mgda_gn', 'mgda_lgn',
                                 'mgda_stable', 'mgda_stable_ln', 'mgda_stable_gn', 'mgda_stable_lgn',
-                                'dualproj', 'nupgrad', 'pnupgrad'],
+                                'dualproj', 'nupgrad', 'pnupgrad', 'comfort', 'comfort_stable'],
                         help='Multi-objective gradient aggregation method')
     
     parser.add_argument('--mgda_epsilon', type=float, default=1e-5,
@@ -843,6 +867,15 @@ if __name__ == '__main__':
     
     parser.add_argument('--mgda_min_eigenvalue_eps', type=float, default=1e-6,
                         help='Min eigenvalue threshold for mgda_stable* (eigenvalues below this are clamped)')
+
+    parser.add_argument('--comfort_beta_k', type=float, default=1.0,
+                        help='COMFORT beta schedule steepness (default 1)')
+    parser.add_argument('--comfort_beta_a', type=float, default=1.0,
+                        help='COMFORT beta schedule progress power (default 1)')
+    parser.add_argument('--comfort_beta_l', type=float, default=0.01,
+                        help='COMFORT beta at start of training (default 0.01)')
+    parser.add_argument('--comfort_beta_u', type=float, default=1.0,
+                        help='COMFORT beta at end of training (default 1)')
     
     # ===== Optimization Parameters =====
     parser.add_argument('--optimizer', type=str, default='sgd',
