@@ -1,5 +1,5 @@
 # Training Configuration
-# Dataset: CIFAR100, IF: IF200, Aggregator: comfort (not stable), beta_u=0.1, Seed: 999
+# Dataset: CIFAR100, IF: IF200, Aggregator: comfort (not stable), beta_u=0.4, Seed: 123
 
 # --- Paths & I/O ---
 data_dir: ./data
@@ -29,7 +29,7 @@ num_workers: 4
 # --- Dataset ---
 dataset: cifar100-lt
 imb_factor: 200
-seed: 999
+seed: 123
 
 # --- Aggregation (MOO) ---
 agg: comfort
@@ -38,7 +38,7 @@ mgda_max_iters: 250
 comfort_beta_k: 1.0
 comfort_beta_a: 1.0
 comfort_beta_l: 0.01
-comfort_beta_u: 0.1
+comfort_beta_u: 0.4
 
 # --- Augmentation & sampling ---
 autoaug: true
@@ -56,5 +56,5 @@ prog_classes: 0
 # --- Weights & Biases ---
 wandb_entity: rasa_research
 wandb_project: mo-ltl-with-cwrm
-wandb_name: CIFAR100_IF200_comfort_beta01_seed999
-wandb_group: CIFAR100_IF200_comfort_beta01
+wandb_name: CIFAR100_IF200_comfort_beta_u04_seed123
+wandb_group: CIFAR100_IF200_comfort_beta_u04

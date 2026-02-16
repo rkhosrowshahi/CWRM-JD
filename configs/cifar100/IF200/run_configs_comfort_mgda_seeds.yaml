@@ -7,24 +7,24 @@
 
 experiments:
   # COMFORT beta_u=0.1
-  - name: "CIFAR100_IF200_seed1_comfort_beta01"
-    config_path: "configs/cifar100/IF200/comfort_beta01/seed1/config.yaml"
+  - name: "CIFAR100_IF200_seed1_comfort_beta_u01"
+    config_path: "configs/cifar100/IF200/comfort_beta_u01/seed1/config.yaml"
 
-  - name: "CIFAR100_IF200_seed123_comfort_beta01"
-    config_path: "configs/cifar100/IF200/comfort_beta01/seed123/config.yaml"
+  - name: "CIFAR100_IF200_seed123_comfort_beta_u01"
+    config_path: "configs/cifar100/IF200/comfort_beta_u01/seed123/config.yaml"
 
-  - name: "CIFAR100_IF200_seed999_comfort_beta01"
-    config_path: "configs/cifar100/IF200/comfort_beta01/seed999/config.yaml"
+  - name: "CIFAR100_IF200_seed999_comfort_beta_u01"
+    config_path: "configs/cifar100/IF200/comfort_beta_u01/seed999/config.yaml"
 
   # COMFORT beta_u=0.4
-  - name: "CIFAR100_IF200_seed1_comfort_beta04"
-    config_path: "configs/cifar100/IF200/comfort_beta04/seed1/config.yaml"
+  - name: "CIFAR100_IF200_seed1_comfort_beta_u04"
+    config_path: "configs/cifar100/IF200/comfort_beta_u04/seed1/config.yaml"
 
-  - name: "CIFAR100_IF200_seed123_comfort_beta04"
-    config_path: "configs/cifar100/IF200/comfort_beta04/seed123/config.yaml"
+  - name: "CIFAR100_IF200_seed123_comfort_beta_u04"
+    config_path: "configs/cifar100/IF200/comfort_beta_u04/seed123/config.yaml"
 
-  - name: "CIFAR100_IF200_seed999_comfort_beta04"
-    config_path: "configs/cifar100/IF200/comfort_beta04/seed999/config.yaml"
+  - name: "CIFAR100_IF200_seed999_comfort_beta_u04"
+    config_path: "configs/cifar100/IF200/comfort_beta_u04/seed999/config.yaml"
 
   # Vanilla MGDA + cosine annealing
   - name: "CIFAR100_IF200_seed1_mgda_cosine"

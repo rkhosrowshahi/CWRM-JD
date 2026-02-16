@@ -1,5 +1,5 @@
 """
-COMFORT: COmbined MGDA–UPGrad for Long-Tail (LT) Optimization
+COMFORT: COmbined MGDA-UPGrad for Long-Tail (LT) Optimization
 
 Combines the conservative MGDA aggregated gradient with the aggressive UPGrad aggregated
 gradient to better suit the long-tail learning phase, where small classes can have
@@ -67,7 +67,7 @@ def beta_schedule(
 
 class COMFORT:
     r"""
-    COmbined MGDA–UPGrad aggregator for long-tail friendly gradient descent.
+    COmbined MGDA-UPGrad aggregator for long-tail friendly gradient descent.
 
     Computes:
 

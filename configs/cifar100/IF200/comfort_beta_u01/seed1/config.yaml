@@ -56,5 +56,5 @@ prog_classes: 0
 # --- Weights & Biases ---
 wandb_entity: rasa_research
 wandb_project: mo-ltl-with-cwrm
-wandb_name: CIFAR100_IF200_comfort_beta01_seed1
-wandb_group: CIFAR100_IF200_comfort_beta01
+wandb_name: CIFAR100_IF200_comfort_beta_u01_seed1
+wandb_group: CIFAR100_IF200_comfort_beta_u01
