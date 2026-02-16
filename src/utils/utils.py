@@ -11,7 +11,7 @@ from ..models.resnet import BCLModel, resnet20, resnet32, resnet56
 
 
 
-def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milestones: list, epochs: int):
+def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milestones: list, epochs: int, lr_gamma: float = None):
     """
     Create learning rate scheduler based on type.
     
@@ -20,6 +20,7 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
         optimizer: PyTorch optimizer
         milestones: List of milestone epochs for MultiStepLR
         epochs: Total number of training epochs
+        lr_gamma: Gamma for multistep/warmup_multistep (optional override)
         
     Returns:
         Configured learning rate scheduler
@@ -51,13 +52,15 @@ def get_scheduler(scheduler_type: str, optimizer: torch.optim.Optimizer, milesto
                                        warmup_factor=1.0/3,
                                        warmup_method="linear")
     elif scheduler_type == 'multistep':
+        gamma = lr_gamma if lr_gamma is not None else 0.01
         return optim.lr_scheduler.MultiStepLR(optimizer, 
                                               milestones=milestones, 
-                                              gamma=0.01)
+                                              gamma=gamma)
     elif scheduler_type == 'warmup_multistep':
+        gamma = lr_gamma if lr_gamma is not None else 0.1
         return WarmupMultiStepLR(optimizer, 
                                  milestones=milestones, 
-                                 gamma=0.1, 
+                                 gamma=gamma, 
                                  warmup_epochs=5)
     elif scheduler_type == 'warmup_poly': # Polynomial decay
         # Phase 1: Linear Warm-up

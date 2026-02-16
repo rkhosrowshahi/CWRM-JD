@@ -378,7 +378,7 @@ def main(args):
     optimizer = get_optimizer(optimizer_type=args.optimizer, model=model, lr=args.lr, momentum=args.momentum, weight_decay=args.wd)
     
     lr_milestones = list(map(int, args.milestones.split(',')))
-    scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=lr_milestones, epochs=int(args.epochs))
+    scheduler = get_scheduler(scheduler_type=args.scheduler, optimizer=optimizer, milestones=lr_milestones, epochs=int(args.epochs), lr_gamma=args.lr_gamma)
     if args.scheduler == 'cosine':
         args.milestones = 'none'
     # Setup criterion
@@ -899,6 +899,8 @@ if __name__ == '__main__':
     
     parser.add_argument('--milestones', type=str, default='160,180',
                         help='Learning rate decay milestones (comma-separated epochs)')
+    parser.add_argument('--lr_gamma', type=float, default=None,
+                        help='Gamma for multistep/warmup_multistep LR decay (default: 0.1 for warmup_multistep, 0.01 for multistep)')
     
     # ===== Training Configuration =====
     parser.add_argument('--gpu_id', '--gpu', type=int, default=0,
