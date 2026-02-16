@@ -1,0 +1,18 @@
+# Configuration file for running COMFORT experiments
+# CIFAR10 IF50, aggregator: comfort (MGDA + UPGrad with beta schedule)
+
+experiments:
+  - name: "CIFAR10_IF50_seed1_comfort"
+    config_path: "configs/cifar10/IF50/comfort/seed1/config.yaml"
+
+  - name: "CIFAR10_IF50_seed123_comfort"
+    config_path: "configs/cifar10/IF50/comfort/seed123/config.yaml"
+
+  - name: "CIFAR10_IF50_seed999_comfort"
+    config_path: "configs/cifar10/IF50/comfort/seed999/config.yaml"
+
+  - name: "CIFAR10_IF50_seed1234_comfort"
+    config_path: "configs/cifar10/IF50/comfort/seed1234/config.yaml"
+
+  - name: "CIFAR10_IF50_seed12345_comfort"
+    config_path: "configs/cifar10/IF50/comfort/seed12345/config.yaml"
