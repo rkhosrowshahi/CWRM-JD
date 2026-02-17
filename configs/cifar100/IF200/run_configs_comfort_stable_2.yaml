@@ -1,0 +1,14 @@
+# Configuration file for running COMFORT (stable MGDA branch) experiments
+# CIFAR100 IF200, aggregator: comfort_stable
+# Includes: default (1e-3 eps), and 1.0 eps variants with cosine / multistep5 LR
+
+experiments:
+  # COMFORT stable (min_eigenvalue_eps=1.0) + multistep 5 (100,120,140,160,180)
+  - name: "CIFAR100_IF200_seed1_comfort_stable_1eps_multistep5"
+    config_path: "configs/cifar100/IF200/comfort_stable_multistep5/seed1/config.yaml"
+
+  - name: "CIFAR100_IF200_seed123_comfort_stable_1eps_multistep5"
+    config_path: "configs/cifar100/IF200/comfort_stable_multistep5/seed123/config.yaml"
+
+  - name: "CIFAR100_IF200_seed999_comfort_stable_1eps_multistep5"
+    config_path: "configs/cifar100/IF200/comfort_stable_multistep5/seed999/config.yaml"
