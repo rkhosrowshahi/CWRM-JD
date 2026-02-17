@@ -34,8 +34,8 @@ seed: 123
 
 # --- Aggregation (MOO) ---
 agg: mgda
-mgda_epsilon: 0.1
-mgda_max_iters: 10
+mgda_epsilon: 1.0e-5
+mgda_max_iters: 250
 
 # --- Augmentation & sampling ---
 autoaug: true
@@ -53,5 +53,5 @@ prog_classes: 0
 # --- Weights & Biases ---
 wandb_entity: rasa_research
 wandb_project: mo-ltl-with-cwrm
-wandb_name: CIFAR100_IF200_mgda_multistep_seed123
-wandb_group: CIFAR100_IF200_mgda_multistep
+wandb_name: CIFAR100_IF200_mgda_maxiter250_1e-5eps_multistep_seed123
+wandb_group: CIFAR100_IF200_mgda_maxiter250_1e-5eps_multistep
