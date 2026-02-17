@@ -1,0 +1,58 @@
+# Training Configuration
+# Dataset: CIFAR100, IF: IF200, Aggregator: mgda_stable (min_eigenvalue_eps=1.0), LR: multistep gamma=0.5 at 100,120,140,160,180, Seed: 1
+
+# --- Paths & I/O ---
+data_dir: ./data
+save_dir: ./checkpoints
+
+# --- Model ---
+arch: resnet32
+pretrained: false
+norm_strategy: none
+
+# --- Loss ---
+criterion: cwrm
+
+# --- Optimization ---
+optimizer: sgd
+lr: 0.1
+wd: 5.0e-4
+momentum: 0.9
+scheduler: warmup_multistep
+milestones: 100,120,140,160,180
+lr_gamma: 0.5
+
+# --- Training ---
+batch_size: 256
+epochs: 200
+num_workers: 4
+
+# --- Dataset ---
+dataset: cifar100-lt
+imb_factor: 200
+seed: 1
+
+# --- Aggregation (MOO) ---
+agg: mgda_stable
+mgda_epsilon: 1.0e-5
+mgda_max_iters: 250
+mgda_min_eigenvalue_eps: 1.0
+
+# --- Augmentation & sampling ---
+autoaug: true
+cutout: true
+sampler: cben
+
+# --- BCL & progressive ---
+bcl_temp: 0.1
+bcl_in_moo: false
+progressive: false
+prog_milestones: null
+prog_groups: 0
+prog_classes: 0
+
+# --- Weights & Biases ---
+wandb_entity: rasa_research
+wandb_project: mo-ltl-with-cwrm
+wandb_name: CIFAR100_IF200_mgda_stable_1eps_multistep_seed1
+wandb_group: CIFAR100_IF200_mgda_stable_1eps_multistep

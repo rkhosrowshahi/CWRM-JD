@@ -1,6 +1,8 @@
-# Run configs: CIFAR100 IF200, vanilla MGDA (not stable)
+# Run configs: CIFAR100 IF200, vanilla MGDA (not stable) + mgda_stable (min_eigenvalue_eps=1.0)
 # 1. MGDA + cosine annealing LR
 # 2. MGDA + multistep LR (gamma=0.5 at 100,120,140,160,180)
+# 3. MGDA stable (1.0 eps eigenvalue) + cosine
+# 4. MGDA stable (1.0 eps eigenvalue) + multistep
 # Seeds: 1, 123, 999
 # Run in parallel with: run_configs_comfort_seeds.yaml
 
@@ -24,3 +26,23 @@ experiments:
 
   - name: "CIFAR100_IF200_seed999_mgda_multistep"
     config_path: "configs/cifar100/IF200/mgda_multistep/seed999/config.yaml"
+
+  # MGDA stable (min_eigenvalue_eps=1.0) + cosine annealing
+  - name: "CIFAR100_IF200_seed1_mgda_stable_cosine"
+    config_path: "configs/cifar100/IF200/mgda_stable_cosine/seed1/config.yaml"
+
+  - name: "CIFAR100_IF200_seed123_mgda_stable_cosine"
+    config_path: "configs/cifar100/IF200/mgda_stable_cosine/seed123/config.yaml"
+
+  - name: "CIFAR100_IF200_seed999_mgda_stable_cosine"
+    config_path: "configs/cifar100/IF200/mgda_stable_cosine/seed999/config.yaml"
+
+  # MGDA stable (min_eigenvalue_eps=1.0) + multistep (gamma=0.5 at 100,120,140,160,180)
+  - name: "CIFAR100_IF200_seed1_mgda_stable_multistep"
+    config_path: "configs/cifar100/IF200/mgda_stable_multistep/seed1/config.yaml"
+
+  - name: "CIFAR100_IF200_seed123_mgda_stable_multistep"
+    config_path: "configs/cifar100/IF200/mgda_stable_multistep/seed123/config.yaml"
+
+  - name: "CIFAR100_IF200_seed999_mgda_stable_multistep"
+    config_path: "configs/cifar100/IF200/mgda_stable_multistep/seed999/config.yaml"
