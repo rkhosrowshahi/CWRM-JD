@@ -3,9 +3,6 @@
 # Aggregators: mgda, mgda_ln, mgda_gn, mgda_lgn
 
 experiments:
-  - name: "CIFAR100_IF200_seed1_mgda"
-    config_path: "configs/cifar100/IF200/mgda/seed1/config.yaml"
-
   - name: "CIFAR100_IF200_seed1_mgda_ln"
     config_path: "configs/cifar100/IF200/mgda_ln/seed1/config.yaml"
 
@@ -15,9 +12,6 @@ experiments:
   - name: "CIFAR100_IF200_seed1_mgda_lgn"
     config_path: "configs/cifar100/IF200/mgda_lgn/seed1/config.yaml"
 
-  - name: "CIFAR100_IF200_seed123_mgda"
-    config_path: "configs/cifar100/IF200/mgda/seed123/config.yaml"
-
   - name: "CIFAR100_IF200_seed123_mgda_ln"
     config_path: "configs/cifar100/IF200/mgda_ln/seed123/config.yaml"
 
@@ -26,9 +20,6 @@ experiments:
 
   - name: "CIFAR100_IF200_seed123_mgda_lgn"
     config_path: "configs/cifar100/IF200/mgda_lgn/seed123/config.yaml"
-
-  - name: "CIFAR100_IF200_seed999_mgda"
-    config_path: "configs/cifar100/IF200/mgda/seed999/config.yaml"
 
   - name: "CIFAR100_IF200_seed999_mgda_ln"
     config_path: "configs/cifar100/IF200/mgda_ln/seed999/config.yaml"
