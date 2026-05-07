@@ -48,7 +48,7 @@ def log_memory_usage(logger, stage=""):
         reserved = torch.cuda.memory_reserved() / 1024**3    # GB
         logger.debug(f"GPU Memory {stage}: Allocated: {allocated:.2f}GB, Reserved: {reserved:.2f}GB")
 
-# Global step for gradient_similarity hook
+# Global step for gradient_similarity / gradient_conflict hooks
 _global_step = 0
 
 def print_gd_similarity(module, inputs: tuple[torch.Tensor, ...], weights: torch.Tensor) -> None:
@@ -79,6 +79,39 @@ def print_gd_similarity(module, inputs: tuple[torch.Tensor, ...], weights: torch
     # print(f"Cosine similarity: {similarity_value:.4f}")
     if wandb.run is not None:
         wandb.log({"Train/gradient_similarity": similarity_value}, step=_global_step)
+
+
+def print_gd_gradient_conflict(module, inputs: tuple[torch.Tensor, ...], weights: torch.Tensor) -> None:
+    """
+    Hook to measure multi-task gradient conflict via inner products between task gradients.
+
+    For gradient rows g_0,...,g_{T-1}, logs the mean inner product over distinct pairs
+    (i < j) and a conflict energy: mean of max(0, -(g_i · g_j)), which is zero when all
+    pairwise dots are non-negative and grows when gradients oppose each other.
+
+    Args:
+        module: Weighting module (hook is registered on aggregator.weighting)
+        inputs: Tuple whose first element is the gradient matrix of shape (num_tasks, num_params)
+        weights: Task weights (unused; kept for forward hook signature compatibility)
+    """
+    del weights  # same signature as print_gd_similarity; not needed for pairwise task dots
+    matrix = inputs[0]
+    num_tasks = matrix.size(0)
+    if num_tasks < 2:
+        return
+    gram = matrix @ matrix.T  # [T, T], gram[i, j] = g_i · g_j
+    iu, ju = torch.triu_indices(num_tasks, num_tasks, offset=1, device=gram.device)
+    pairwise = gram[iu, ju]
+    mean_inner = pairwise.mean().item()
+    conflict_energy = torch.nn.functional.relu(-pairwise).mean().item()
+    if wandb.run is not None:
+        wandb.log(
+            {
+                "Train/gradient_pairwise_inner_mean": mean_inner,
+                "Train/gradient_conflict_energy": conflict_energy,
+            },
+            step=_global_step,
+        )
 
 
 def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggregator, progressive, num_classes, epoch, global_step, device, args):
@@ -464,6 +497,7 @@ def main(args):
     print(f'Using aggregator: {args.agg}', aggregator)
 
     aggregator.weighting.register_forward_hook(print_gd_similarity)
+    aggregator.weighting.register_forward_hook(print_gd_gradient_conflict)
     
     # Setup wandb - handle resuming
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
