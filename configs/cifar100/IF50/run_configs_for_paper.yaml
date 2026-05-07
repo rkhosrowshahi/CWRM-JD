@@ -3,8 +3,6 @@
 # Aggregators: amtl_median, amtl_rmse
 
 experiments:
-  - name: "CIFAR100_IF50_UPGrad"
-    config_path: "configs/cifar100/IF50/upgrad/seed1/config.yaml"
   - name: "CIFAR100_IF50_AMTL_median"
     config_path: "configs/cifar100/IF50/amtl_median/seed1/config.yaml"
   - name: "CIFAR100_IF50_MGDA_short"
