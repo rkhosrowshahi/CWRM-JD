@@ -105,8 +105,10 @@ class CBEffectNumSampler(torch.utils.data.sampler.Sampler):
         beta_a = 0.9999
         beta_b = 1e-5     
         delta = np.log(np.array(label_to_count).astype(np.float32))
-        delta = delta.max()-delta
-        delta = (delta - delta.min())/(delta.max() - delta.min())   
+        delta = delta.max() - delta
+        delta_span = delta.max()
+        if delta_span > 0:
+            delta = delta / delta_span
         beta = beta_a + beta_b*delta
         
         effective_num = 1.0 - np.power(beta, label_to_count)
@@ -579,8 +581,9 @@ class MilestoneSampler(torch.utils.data.sampler.Sampler):
     def compute_weights_by_cben(self, active_classes): 
         active_counts = self.counts[active_classes]
         delta = torch.log(active_counts.float())
-        delta = delta.max()-delta
-        delta = (delta - delta.min())/(delta.max() - delta.min())   
+        delta = delta.max() - delta
+        delta_span = delta.max()
+        delta = delta / torch.where(delta_span > 0, delta_span, 1.0)
         beta = self.beta_a + self.beta_b*delta
                 
         effective_num = 1.0 - torch.pow(beta, active_counts)
