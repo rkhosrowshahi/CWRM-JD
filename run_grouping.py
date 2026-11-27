@@ -120,7 +120,7 @@ def main():
     parser.add_argument('--imb_factor', type=int, default=None)
     parser.add_argument('--agg', '--aggregator', type=str, default='amtl',
                        choices=['none', 'mean', 'upgrad', 'pcgrad', 'pcgrad_robust', 'amtl', 'amtl_robust', 
-                               'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'])
+                               'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad', 'svd_pga', 'osnmf_pga'])
     parser.add_argument('--arch', type=str, default='resnet32',
                        choices=['resnet18', 'resnet32', 'resnet32_bcl', 'resnet34', 'resnet50', 
                                'resnet101', 'resnet152', 'resnext50_32x4d', 'resnext101_32x8d', 'resnext101_64x4d'])

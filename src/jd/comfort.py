@@ -16,7 +16,7 @@ from typing import Literal
 import torch
 from torch import Tensor
 
-from torchjd.aggregation import UPGrad
+from torchjd.aggregation import Aggregator, UPGrad
 
 from .mgda import MGDA, StableMGDA
 
@@ -65,7 +65,7 @@ def beta_schedule(
     return float(min(u, max(l, beta)))
 
 
-class COMFORT:
+class COMFORT(Aggregator):
     r"""
     COmbined MGDA-UPGrad aggregator for long-tail friendly gradient descent.
 
@@ -99,6 +99,7 @@ class COMFORT:
         beta_l: float = 0.01,
         beta_u: float = 1.0,
     ):
+        super().__init__()
         if mgda_stable:
             self._mgda = StableMGDA(
                 norm_type=mgda_norm_type,
@@ -123,7 +124,7 @@ class COMFORT:
         self._total_epochs = 1
         self._norm_type = mgda_norm_type  # for set_losses check in training loop
         # Expose MGDA weighting for hooks (e.g. gradient_similarity)
-        self.weighting = getattr(self._mgda, "weighting", self._mgda.mgda_weighting)
+        self.weighting = self._mgda.weighting
 
     def set_epoch(self, epoch: int, total_epochs: int) -> None:
         """Set current epoch and total epochs for beta scheduling. Call at the start of each epoch."""
@@ -145,7 +146,7 @@ class COMFORT:
             u=self._beta_u,
         )
 
-    def __call__(self, J: Tensor) -> Tensor:
+    def forward(self, J: Tensor) -> Tensor:
         """
         Aggregate the Jacobian (per-task gradients) into a single gradient.
 

@@ -2,7 +2,7 @@ import torch
 import math
 from bisect import bisect_right
 
-class WarmupMultiStepLR(torch.optim.lr_scheduler._LRScheduler):
+class WarmupMultiStepLR(torch.optim.lr_scheduler.LRScheduler):
     def __init__(
         self,
         optimizer,
@@ -52,7 +52,7 @@ class WarmupMultiStepLR(torch.optim.lr_scheduler._LRScheduler):
         ]
 
 
-class WarmupCosineAnnealingLR(torch.optim.lr_scheduler._LRScheduler):
+class WarmupCosineAnnealingLR(torch.optim.lr_scheduler.LRScheduler):
     """
     Cosine annealing learning rate scheduler with linear warmup.
     

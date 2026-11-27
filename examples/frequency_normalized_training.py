@@ -20,7 +20,7 @@ from src.facwrm import (
 )
 from src.dataset.dataloader import get_dataset
 from src.utils.utils import get_class_sample_counts
-from torchjd import backward
+from torchjd.autojac import backward, jac_to_grad
 from torchjd.aggregation import UPGrad, AlignedMTL, Mean
 
 
@@ -170,7 +170,8 @@ def demonstrate_multi_objective_optimization():
             
             try:
                 # Use TorchJD backward
-                backward(class_losses, aggregator=aggregator)
+                backward(class_losses)
+                jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
                 optimizer.step()
                 success_count += 1
                 

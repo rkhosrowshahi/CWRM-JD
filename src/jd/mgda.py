@@ -3,15 +3,15 @@ from typing import Literal
 import torch
 from torch import Tensor
 
-from torchjd.aggregation._aggregator_bases import GramianWeightedAggregator
-from torchjd.aggregation._weighting_bases import PSDMatrix, Weighting
+from torchjd.aggregation import GramianWeightedAggregator, Weighting
+from torchjd.linalg import PSDMatrix
 
 _NormType = Literal["none", "l2", "loss", "loss+"]
 
 
 class MGDA(GramianWeightedAggregator):
     r"""
-    :class:`~torchjd.aggregation._aggregator_bases.Aggregator` performing the gradient aggregation
+    :class:`~torchjd.aggregation.Aggregator` performing the gradient aggregation
     step of `Multiple-gradient descent algorithm (MGDA) for multiobjective optimization
     <https://www.sciencedirect.com/science/article/pii/S1631073X12000738>`_. The implementation is
     based on Algorithm 2 of `Multi-Task Learning as Multi-Objective Optimization
@@ -108,7 +108,6 @@ class MGDA(GramianWeightedAggregator):
             min_eigenvalue_eps=min_eigenvalue_eps,
         )
         super().__init__(mgda_weighting)
-        self._mgda_weighting = mgda_weighting
         self._norm_type = norm_type
         self._epsilon = epsilon
         self._max_iters = max_iters
@@ -117,7 +116,7 @@ class MGDA(GramianWeightedAggregator):
     @property
     def mgda_weighting(self) -> "MGDAWeighting":
         """The underlying MGDAWeighting instance (e.g. for logging convergence_count, gamma)."""
-        return self._mgda_weighting
+        return self.gramian_weighting
 
     def set_losses(self, losses: Tensor) -> None:
         """
@@ -128,7 +127,7 @@ class MGDA(GramianWeightedAggregator):
 
         :param losses: A 1D tensor of loss values, one per task/row of the Jacobian matrix.
         """
-        self._mgda_weighting.set_losses(losses)
+        self.gramian_weighting.set_losses(losses)
 
     def __repr__(self) -> str:
         return (
@@ -155,7 +154,7 @@ def StableMGDA(
 
 class MGDAWeighting(Weighting[PSDMatrix]):
     r"""
-    :class:`~torchjd.aggregation._weighting_bases.Weighting` giving the weights of
+    :class:`~torchjd.aggregation.Weighting` giving the weights of
     :class:`~torchjd.aggregation.MGDA`.
 
     :param norm_type: The type of gradient normalization to apply before solving:

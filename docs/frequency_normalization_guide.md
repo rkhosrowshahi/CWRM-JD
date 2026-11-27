@@ -47,9 +47,10 @@ all_losses, present_losses, total_loss, present_indices = cwrm(
 )
 
 # Use with TorchJD aggregators
-from torchjd import backward
+from torchjd.autojac import backward, jac_to_grad
 from torchjd.aggregation import UPGrad
-backward(present_losses, aggregator=UPGrad())
+backward(present_losses)
+jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), UPGrad())
 ```
 
 ### 2. ConsistentFrequencyNormalizedCWRM (Recommended)
@@ -74,7 +75,8 @@ consistent_cwrm = ConsistentFrequencyNormalizedCWRM(
 class_losses = consistent_cwrm(outputs, targets, training=True)
 
 # Works reliably with all TorchJD aggregators
-backward(class_losses, aggregator=aggregator)
+backward(class_losses)
+jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
 ```
 
 ## Normalization Strategies
@@ -135,11 +137,13 @@ criterion = ConsistentFrequencyNormalizedCWRM(
 # Training loop changes:
 # Replace:
 # losses, present_class_losses, total_loss, present_class_indices = criterion(outputs, targets, return_present_only=True)
-# backward(present_class_losses, aggregator=aggregator)
+# backward(present_class_losses)
+# jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
 
 # With:
 class_losses = criterion(outputs, targets, training=True)
-backward(class_losses, aggregator=aggregator)
+backward(class_losses)
+jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
 ```
 
 ### Factory Function Approach

@@ -18,13 +18,13 @@ import torch.nn as nn
 import wandb
 import logging
 from torch.utils.data import DataLoader
-from torchjd.autojac import backward
+from torchjd.autojac import backward, jac_to_grad
 from torchjd.aggregation import UPGrad, PCGrad, Mean, IMTLG, DualProj
 from sklearn.metrics import f1_score
 from src.objectives.bcl import BalSCL
 from src.progressive import ProgressiveClassAddition
 from src.dataset.dataloader import get_dataset
-from src.jd import NUPGrad, PNUPGrad, AlignedMTL, MGDA, COMFORT
+from src.jd import NUPGrad, PNUPGrad, OSNMFPGA, SVDPGA, AlignedMTL, MGDA, COMFORT
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
@@ -195,7 +195,8 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
                         aggregator.set_losses(losses.detach())
                     _global_step = global_step
-                    backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
+                    backward(losses)
+                    jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
                 else:
                     # Compute BCL gradients
                     bcl_grads = torch.autograd.grad(bcl_loss, model.parameters(), create_graph=True, retain_graph=True, allow_unused=True)
@@ -204,7 +205,8 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                         aggregator.set_losses(losses.detach())
                     # Apply multi-objective optimization for other losses
                     _global_step = global_step
-                    backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
+                    backward(losses)
+                    jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
                     # Add BCL gradients to existing gradients
                     bcl_weight = 0.8
                     for param, bcl_g in zip(model.parameters(), bcl_grads):
@@ -230,7 +232,8 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, optimizer, aggreg
                     if hasattr(aggregator, 'set_losses') and hasattr(aggregator, '_norm_type') and aggregator._norm_type in ('loss', 'loss+'):
                         aggregator.set_losses(losses.detach())
                     _global_step = global_step
-                    backward(losses, aggregator=aggregator) # torchjd backward for multi-losses
+                    backward(losses)
+                    jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
                 
         # Compute L2 norm of aggregated gradients (before optimizer.step) for logging
         agg_grad_l2_norm = None
@@ -468,6 +471,10 @@ def main(args):
             aggregator = DualProj()
         elif args.agg == 'nupgrad':
             aggregator = NUPGrad()
+        elif args.agg == 'svd_pga':
+            aggregator = SVDPGA()
+        elif args.agg == 'osnmf_pga':
+            aggregator = OSNMFPGA()
         elif args.agg == 'pnupgrad':
             aggregator = PNUPGrad(prob=0.5)
         elif args.agg == 'comfort':
@@ -496,8 +503,9 @@ def main(args):
             raise ValueError(f'Unsupported aggregator: {args.agg}')
     print(f'Using aggregator: {args.agg}', aggregator)
 
-    aggregator.weighting.register_forward_hook(print_gd_similarity)
-    aggregator.weighting.register_forward_hook(print_gd_gradient_conflict)
+    if aggregator is not None:
+        aggregator.weighting.register_forward_hook(print_gd_similarity)
+        aggregator.weighting.register_forward_hook(print_gd_gradient_conflict)
     
     # Setup wandb - handle resuming
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -890,7 +898,7 @@ if __name__ == '__main__':
                         choices=['none', 'mean', 'upgrad', 'pcgrad', 'amtl', 'amtl_median', 'amtl_rmse',
                                 'imtlg', 'mgda', 'mgda_ln', 'mgda_gn', 'mgda_lgn',
                                 'mgda_stable', 'mgda_stable_ln', 'mgda_stable_gn', 'mgda_stable_lgn',
-                                'dualproj', 'nupgrad', 'pnupgrad', 'comfort', 'comfort_stable'],
+                                'dualproj', 'nupgrad', 'pnupgrad', 'svd_pga', 'osnmf_pga', 'comfort', 'comfort_stable'],
                         help='Multi-objective gradient aggregation method')
     
     parser.add_argument('--mgda_epsilon', type=float, default=1e-5,

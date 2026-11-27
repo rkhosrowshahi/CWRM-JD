@@ -30,10 +30,7 @@ Traditional multi-class classification uses a single cross-entropy loss computed
    pip install -r requirements.txt
    ```
 
-3. **Install TorchJD** (for multi-objective optimization):
-   ```bash
-   pip install torchjd
-   ```
+Use Python 3.11 or newer. For GPU training, install the pinned PyTorch and torchvision versions from the appropriate [official PyTorch wheel index](https://pytorch.org/get-started/locally/) before installing the remaining requirements.
 
 ### Weights & Biases Setup
 
@@ -45,6 +42,13 @@ Traditional multi-class classification uses a single cross-entropy loss computed
 3. **Verify your setup** by running a quick test training
 
 ## Usage
+
+### PGA aggregators
+
+Use `--agg svd_pga` to average oriented principal directions, or `--agg osnmf_pga`
+to average the orthogonal basis from semi-nonnegative matrix factorization.
+Both options are available in `train.py` and `train_grouping.py`. Import
+`SVDPGA` or `OSNMFPGA` from `src.jd` to set options such as `rank` in Python.
 
 ### Basic Training Examples
 
@@ -197,7 +201,8 @@ criterion = ConsistentFrequencyNormalizedCWRM(
 
 # In training loop - always returns full num_classes dimension
 class_losses = criterion(outputs, targets, training=True)
-backward(class_losses, aggregator=aggregator)  # Now stable!
+backward(class_losses)
+jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)  # Now stable!
 ```
 
 #### Performance Improvements:
@@ -387,11 +392,13 @@ The **`src/facwrm.py`** implementation represents a significant advancement over
 ```python
 # Before: Unstable training with frequent aggregator failures
 losses, present_losses, _, _ = criterion(outputs, targets, return_present_only=True)
-backward(present_losses, aggregator=aggregator)  # Often fails!
+backward(present_losses)
+jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)  # Often fails!
 
 # After: Stable training with consistent performance
 class_losses = criterion(outputs, targets, training=True)  # Always full dimension
-backward(class_losses, aggregator=aggregator)  # Reliable!
+backward(class_losses)
+jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)  # Reliable!
 ```
 
 ### Performance Benchmarks

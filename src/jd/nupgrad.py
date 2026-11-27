@@ -1,14 +1,27 @@
 from typing import Literal
 
+import numpy as np
 import torch
+from qpsolvers import solve_qp
 from torch import Tensor
+from torchjd.aggregation import ConstantWeighting, GramianWeightedAggregator, MeanWeighting, Weighting
+from torchjd.linalg import PSDMatrix
 
-from torchjd.aggregation._aggregator_bases import GramianWeightedAggregator
-from torchjd.aggregation._mean import MeanWeighting
-from torchjd.aggregation._utils.dual_cone import project_weights
-from torchjd.aggregation._utils.non_differentiable import raise_non_differentiable_error
-from torchjd.aggregation._utils.pref_vector import pref_vector_to_str_suffix, pref_vector_to_weighting
-from torchjd.aggregation._weighting_bases import PSDMatrix, Weighting
+
+def project_weights(weights: Tensor, gramian: Tensor, solver: Literal["quadprog"]) -> Tensor:
+    # QuadprogProjector would normalize the already prepared Gramian again.
+    objective = gramian.detach().cpu().numpy().astype(np.float64)
+    lower_bounds = weights.detach().cpu().numpy().astype(np.float64)
+    num_rows = objective.shape[0]
+    linear_term = np.zeros(num_rows)
+    constraints = -np.eye(num_rows)
+    projections = []
+    for bound in lower_bounds:
+        projection = solve_qp(objective, linear_term, constraints, -bound, solver=solver)
+        if projection is None:
+            raise ValueError("Failed to solve the quadratic programming problem.")
+        projections.append(projection)
+    return torch.as_tensor(np.stack(projections), device=gramian.device, dtype=gramian.dtype)
 
 
 def normalize(gramian: Tensor, eps: float) -> Tensor:
@@ -36,7 +49,7 @@ def regularize(gramian: Tensor, eps: float) -> Tensor:
 
 class NUPGrad(GramianWeightedAggregator):
     """
-    :class:`~torchjd.aggregation._aggregator_bases.Aggregator` Normalized UPGrad
+    :class:`~torchjd.aggregation.Aggregator` Normalized UPGrad
 
     :param pref_vector: The preference vector used to combine the projected rows. If not provided,
         defaults to the simple averaging of the projected rows.
@@ -69,7 +82,7 @@ class NUPGrad(GramianWeightedAggregator):
         reg_eps: float = 0.0001,
         solver: Literal["quadprog"] = "quadprog",
     ):
-        weighting = pref_vector_to_weighting(pref_vector, default=MeanWeighting())
+        weighting = MeanWeighting() if pref_vector is None else ConstantWeighting(pref_vector)
         self._pref_vector = pref_vector
         self._norm_eps = norm_eps
         self._reg_eps = reg_eps
@@ -79,8 +92,9 @@ class NUPGrad(GramianWeightedAggregator):
             _NUPGradWrapper(weighting, norm_eps=norm_eps, reg_eps=reg_eps, solver=solver)
         )
 
-        # This prevents considering the computed weights as constant w.r.t. the matrix.
-        self.register_full_backward_pre_hook(raise_non_differentiable_error)
+    @torch.no_grad()
+    def forward(self, matrix: Tensor) -> Tensor:
+        return super().forward(matrix)
 
     def __repr__(self) -> str:
         return (
@@ -89,12 +103,15 @@ class NUPGrad(GramianWeightedAggregator):
         )
 
     def __str__(self) -> str:
-        return f"UPGrad{pref_vector_to_str_suffix(self._pref_vector)}"
+        name = "UPGrad"
+        if self._pref_vector is None:
+            return name
+        return f"{name}({self._pref_vector.tolist()})"
 
 
 class _NUPGradWrapper(Weighting[PSDMatrix]):
     """
-    Wrapper of :class:`~torchjd.aggregation._weighting_bases.Weighting` that changes the weights
+    Wrapper of :class:`~torchjd.aggregation.Weighting` that changes the weights
     vector such that each weighted row is projected onto the dual cone of all rows.
 
     :param weighting: The wrapped weighting.
@@ -119,6 +136,7 @@ class _NUPGradWrapper(Weighting[PSDMatrix]):
         self.reg_eps = reg_eps
         self.solver = solver
 
+    @torch.no_grad()
     def forward(self, gramian: Tensor) -> Tensor:
         U = torch.diag(self.weighting(gramian))
         G = regularize(normalize_by_min_l2_norm(gramian, self.norm_eps), self.reg_eps)

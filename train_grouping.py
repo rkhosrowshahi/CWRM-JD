@@ -15,14 +15,14 @@ import torch.nn.functional as F
 import wandb
 import logging
 from torch.utils.data import DataLoader
-from torchjd import backward
+from torchjd.autojac import backward, jac_to_grad
 from torchjd.aggregation import UPGrad, PCGrad, Mean, AlignedMTL, NashMTL, IMTLG, MGDA, CAGrad, DualProj
 from sklearn.metrics import f1_score
 from src.objectives.js import JSDivergenceLoss
 from src.clustering import GradCluster
 from src.objectives.bcl import BalSCL
 from src.dataset.dataloader import get_dataset
-from src.jd import NUPGrad, PNUPGrad
+from src.jd import NUPGrad, PNUPGrad, OSNMFPGA, SVDPGA
 from src.cwrm import ClassWiseRiskMinimizationLoss, EmpiricalRiskMinimizationLoss
 from src.facwrm import FrequencyNormalizedCWRM, ConsistentFrequencyNormalizedCWRM, compute_class_frequencies_from_dataset
 from src.utils.utils import *
@@ -125,7 +125,8 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, js_criterion, opt
             #     if args.use_js and args.js_in_moo and js_loss is not None:
             #         js_loss_weighted = js_loss * 1.0
             #         losses = torch.cat([losses, js_loss_weighted.unsqueeze(0)], dim=0)
-            #     backward(losses, aggregator=aggregator)
+            #     backward(losses)
+            #     jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
             # else:
             combined_loss = torch.tensor(0.0, device=device)
             if bcl_loss is not None:
@@ -139,7 +140,8 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, js_criterion, opt
                                                        create_graph=True, retain_graph=True)
                 if args.bcl_in_moo:
                     losses = torch.cat([losses, bcl_loss.unsqueeze(0)], dim=0)
-                backward(losses, aggregator=aggregator)                                      
+                backward(losses)
+                jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
                 for param, combined_g in zip(model.parameters(), combined_grads):
                     if combined_g is not None and param.grad is not None:
                         param.grad += combined_g
@@ -150,7 +152,8 @@ def train_epoch(model, train_loader, criterion, bcl_criterion, js_criterion, opt
                     losses = torch.cat([losses, bcl_loss.unsqueeze(0)], dim=0)
                 if args.use_js and args.js_in_moo:
                     losses = torch.cat([losses, js_loss.unsqueeze(0)], dim=0)
-                backward(losses, aggregator=aggregator)
+                backward(losses)
+                jac_to_grad((p for p in model.parameters() if hasattr(p, 'jac')), aggregator)
         else:
             # Fallback to standard backward pass if no aggregator is used meaning CE method
             total_loss.backward()
@@ -356,6 +359,10 @@ def main(args):
             aggregator = AlignedMTL()
         elif args.agg == 'nupgrad':
             aggregator = NUPGrad()
+        elif args.agg == 'svd_pga':
+            aggregator = SVDPGA()
+        elif args.agg == 'osnmf_pga':
+            aggregator = OSNMFPGA()
         elif args.agg == 'pnupgrad':
             aggregator = PNUPGrad(prob=0.5)
         elif args.agg == 'imtlg':
@@ -705,7 +712,7 @@ if __name__ == '__main__':
     # ===== Multi-Objective Optimization =====
     parser.add_argument('--agg', type=str, default='pcgrad',
                         choices=['none', 'mean', 'upgrad', 'pcgrad', 'pcgrad_robust', 'amtl', 'amtl_robust', 
-                                'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad'],
+                                'amtl_adaptive', 'nashmtl', 'imtlg', 'mgda', 'cagrad', 'dualproj', 'nupgrad', 'pnupgrad', 'svd_pga', 'osnmf_pga'],
                         help='Multi-objective gradient aggregation method')
     
     # ===== Class Clustering Parameters =====
